@@ -154,3 +154,70 @@ export function learnablePair(previous, reply) {
   if (q.startsWith("[") || a.startsWith("[")) return null; // fotograf, ses vb. yer tutuculari
   return { q, a };
 }
+
+// ---------- Ajanda ----------
+const MAX_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** "2026-12-26T15:00" bicimindeki yerel zamani milisaniyeye cevirir; gecersiz, gecmis ya da 90 gunden uzaksa hata firlatir. */
+export function parseWhen(value, now = Date.now()) {
+  const text = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(text)) throw new Error("Zaman YYYY-AA-GGTSS:DD biçiminde olmalı, örn. 2026-12-26T15:00");
+  const ms = new Date(text.replace(" ", "T")).getTime();
+  if (Number.isNaN(ms)) throw new Error("Geçersiz tarih/saat");
+  if (ms <= now) throw new Error("Zaman geçmişte; ileri bir tarih/saat ver");
+  if (ms - now > MAX_AHEAD_MS) throw new Error("En fazla 90 gün sonrasına hatırlatma kurulabilir");
+  return ms;
+}
+
+export const formatWhen = (ms) => new Date(ms).toLocaleString("tr-TR", { weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+/** Zamani gelmis, tamamlanmamis hatirlatmalar (en eski once). */
+export function agendaDue(items, now = Date.now()) {
+  return items.filter((a) => a.kind === "hatirlatma" && !a.done && a.when <= now).sort((a, b) => a.when - b.when);
+}
+
+/** Sahibe sabah ajandasi: bugunun hatirlatmalari ve bekleyen isler. */
+export function buildMorningBrief(agenda, date = new Date()) {
+  const day = dayKey(date);
+  const today = agenda.filter((a) => a.kind === "hatirlatma" && !a.done && dayKey(new Date(a.when)) === day).sort((a, b) => a.when - b.when);
+  const waiting = agenda.filter((a) => a.kind === "bekleme" && !a.done);
+  const orders = getOrders().filter((o) => !o.test);
+  const fresh = orders.filter((o) => o.status === "yeni");
+  const payments = orders.filter((o) => o.paymentReported && !o.paid && o.status !== "iptal");
+  const lines = [`☀️ *Günaydın — ${date.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}*`];
+  lines.push(today.length ? `⏰ Bugünkü hatırlatmalar:\n${today.map((a) => `• ${new Date(a.when).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} ${a.text}${a.name ? ` (${a.name})` : ""}`).join("\n")}` : "⏰ Bugün için hatırlatma yok.");
+  if (fresh.length) lines.push(`🧾 Onay bekleyen kayıt: ${fresh.length} (${fresh.slice(0, 5).map((o) => `#${o.no}`).join(", ")})`);
+  if (payments.length) lines.push(`💸 Kontrol bekleyen ödeme bildirimi: ${payments.length} (${payments.slice(0, 5).map((o) => `#${o.no}`).join(", ")})`);
+  if (waiting.length) lines.push(`🔔 Ürün bekleyen müşteri: ${waiting.length} (${[...new Set(waiting.map((a) => a.product))].slice(0, 5).join(", ")})`);
+  return lines.join("\n");
+}
+
+export function isBriefDue(date = new Date()) {
+  const b = getSettings().morningBrief;
+  if (!b.enabled || getState().lastBriefDate === dayKey(date)) return false;
+  const minutes = date.getHours() * 60 + date.getMinutes();
+  return minutes >= toMinutes(b.time) && minutes < toMinutes(b.time) + 180; // bot gec acildiysa ogleden sonra gonderme
+}
+
+// ---------- Insan gibi yazma ----------
+/** Uzun cevabi en fazla uc WhatsApp mesajina boler (bos satirlardan); kisa cevap tek parca kalir. */
+export function splitReply(text, maxParts = 3) {
+  const clean = String(text || "").trim();
+  const blocks = clean.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  if (blocks.length < 2 || clean.length < 160) return [clean];
+  const parts = [];
+  for (const block of blocks) {
+    const last = parts.at(-1);
+    // Cok kisa parcalar ve liste devamlari bir oncekine eklenir
+    if (last !== undefined && (last.length < 60 || block.length < 40 || /^[-•*\d]/.test(block))) parts[parts.length - 1] = `${last}\n\n${block}`;
+    else parts.push(block);
+  }
+  while (parts.length > maxParts) {
+    const tail = parts.pop();
+    parts[parts.length - 1] += `\n\n${tail}`;
+  }
+  return parts;
+}
+
+/** Mesaj uzunluguna gore "yaziyor..." suresi (ms). */
+export const typingDelay = (text) => Math.min(6500, Math.max(1200, 500 + String(text || "").length * 30));

@@ -20,6 +20,8 @@ import {
   getHistory,
   appendHistory,
   addLearned,
+  getAgenda,
+  updateAgenda,
   getChats,
   getChat,
   touchChat,
@@ -38,6 +40,11 @@ import {
   orderChatId,
   followUpDue,
   learnablePair,
+  agendaDue,
+  buildMorningBrief,
+  isBriefDue,
+  splitReply,
+  typingDelay,
 } from "./extras.js";
 
 const AUTH_DIR = path.join(DATA_DIR, "auth");
@@ -95,6 +102,34 @@ async function sendContent(jid, content) {
 
 const sendText = (jid, text) => sendContent(jid, { text });
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Cevabi insan gibi gonderir: "yaziyor..." gosterir, uzunluga gore bekler, uzun cevabi birkac mesaja boler. */
+async function sendHuman(jid, text) {
+  if (!getSettings().humanTyping) return sendText(jid, text);
+  const parts = splitReply(text);
+  for (const [index, part] of parts.entries()) {
+    sock?.sendPresenceUpdate("composing", jid).catch(() => {});
+    // Ilk parca icin cevap uretilirken zaten beklendi: yalnizca kisa bir gecikme
+    await sleep(index === 0 ? Math.min(1500, typingDelay(part)) : typingDelay(part));
+    await sendText(jid, part);
+  }
+}
+
+/** Sahibin komutuyla ya da ajandadan bir musteriye mesaj gonderir; gecmise yetkili mesaji olarak yazar. */
+async function sendToCustomer(jid, text) {
+  if (!jid) return false;
+  try {
+    await sendText(jid, text);
+    appendHistory(jid, "assistant", text, { by: "yetkili" });
+    if (getChat(jid)) touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
+    return true;
+  } catch (err) {
+    log(`Müşteriye mesaj gönderilemedi: ${err.message}`, "error");
+    return false;
+  }
+}
+
 export async function sendToOwner(text) {
   const s = getSettings();
   const number = digits(s.ownerNumber);
@@ -134,7 +169,11 @@ function captureLearning(jid, reply) {
 
 async function runAdmin(jid, command) {
   log(`Yönetim komutu: ${command.slice(0, 80)}`);
-  const result = await generateAdminReply({ text: command, onOrderUpdate: (order, kind) => notifyCustomer(order, kind) });
+  const result = await generateAdminReply({
+    text: command,
+    onOrderUpdate: (order, kind) => notifyCustomer(order, kind),
+    onSendToCustomer: (target, text) => sendToCustomer(target, text),
+  });
   await sendText(jid, result.text || `⚠️ ${result.error}`);
 }
 
@@ -248,6 +287,10 @@ async function runChat(jid) {
           await sendToOwner(formatOrder(order));
         },
         onInterest: () => touchChat(jid, { interestTs: Date.now() }),
+        onWaitlist: async (item) => {
+          log(`Bekleme listesine eklendi (${label()}): ${item.product}`);
+          await sendToOwner(`🔔 *Ürün bekleyen müşteri*\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}\nÜrün: ${item.product}\nGeldiğinde bana "bot ${item.product} geldi, bekleyenlere haber ver" yazabilirsin.`);
+        },
         onPayment: async ({ order, info }) => {
           log(`Ödeme bildirimi (${label()})${order ? ` #${order.no}` : ""}`);
           const text = `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
@@ -289,7 +332,7 @@ async function runChat(jid) {
       }
       // Uretim sirasinda yetkili devreye girdiyse veya bot kapatildiysa gonderme
       if (!getSettings().botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
-      await sendText(jid, result.text);
+      await sendHuman(jid, result.text);
       appendHistory(jid, "assistant", result.text);
       touchChat(jid, { lastTs: Date.now(), lastText: result.text, lastRole: "assistant" });
       bumpStat("replies");
@@ -500,7 +543,12 @@ export function startDailySummary() {
   if (summaryTimer) return;
   summaryTimer = setInterval(async () => {
     if (state.connection !== "bagli") return;
+    await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
     await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
+    if (isBriefDue() && (await sendToOwner(buildMorningBrief(getAgenda())))) {
+      setState({ lastBriefDate: dayKey() });
+      log("Sabah ajandası gönderildi");
+    }
     if (!isSummaryDue()) return;
     if (await sendToOwner(buildDailySummary())) {
       setState({ lastSummaryDate: dayKey() });
@@ -524,4 +572,22 @@ async function sendFollowUp() {
   appendHistory(jid, "assistant", text);
   touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
   log(`Takip mesajı gönderildi: ${getChat(jid)?.phone || jid}`);
+}
+
+/** Zamani gelen hatirlatmalari gonderir: sahibe bildirim ya da musteriye sozu verilen mesaj. */
+async function runAgenda() {
+  for (const item of agendaDue(getAgenda()).slice(0, 5)) {
+    const who = [item.name, item.phone && `📞 ${item.phone}`].filter(Boolean).join(" ");
+    let sent;
+    if (item.target === "musteri" && item.chatId && !isBotOff(item.chatId)) {
+      sent = await sendToCustomer(item.chatId, item.message || item.text);
+    } else {
+      // Bot o sohbette kapatildiysa musteriye yazilmaz; is sahibine dusurulur
+      const note = item.target === "musteri" ? "\n(Bu sohbette bot kapalı olduğu için müşteriye gönderilmedi.)" : "";
+      sent = await sendToOwner(`⏰ *Hatırlatma*\n${item.text}${who ? `\n${who}` : ""}${note}`);
+    }
+    // Gonderilemezse (ornegin sahip numarasi yoksa) bir saat sonra birakilir ki sonsuza dek denenmesin
+    if (sent || Date.now() - item.when > 60 * 60 * 1000) updateAgenda(item.id, { done: true, doneAt: Date.now(), failed: !sent || undefined });
+    if (sent) log(`Hatırlatma gönderildi: ${item.text.slice(0, 60)}`);
+  }
 }

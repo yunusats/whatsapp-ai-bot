@@ -63,6 +63,11 @@ export const DEFAULT_SETTINGS = {
     message: "Şu an mesai saatleri dışındayız. Mesajınızı aldık, mesai başladığında size döneceğiz.",
   },
   dailySummary: { enabled: false, time: "21:00" },
+  assistantName: "", // asistanin musteriye kendini tanitirken kullandigi ad (bos: ad kullanmaz)
+  tone: "samimi", // samimi | resmi
+  humanTyping: true, // "yaziyor..." gosterip mesaji insan hiziyla, gerekirse birkac parcada gonder
+  timezone: "", // IANA saat dilimi (ornegin Europe/Istanbul, Asia/Nicosia); bos: cihazin saati
+  morningBrief: { enabled: false, time: "09:00" }, // sabah ajandasi: bugunun hatirlatmalari ve bekleyen isler
   webSearch: true, // urun/cihaz ozellikleri (renk, hafiza, teknik ozellik) icin internette arama
   paymentInfo: "", // IBAN / odeme talimati: musteri havale-EFT secerse bot bunu paylasir
   notifyCustomer: true, // siparis durumu degisince musteriye haber ver
@@ -91,6 +96,15 @@ function mergeSettings(saved = {}) {
 
 let settings = mergeSettings(readJson("settings.json", {}));
 
+// Saat dilimi ayari tum tarih/saat hesaplarina (mesai, ozet, hatirlatma) uygulanir.
+const SYSTEM_TZ = process.env.TZ;
+function applyTimezone() {
+  if (settings.timezone) process.env.TZ = settings.timezone;
+  else if (SYSTEM_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = SYSTEM_TZ;
+}
+applyTimezone();
+
 export const getSettings = () => settings;
 
 export function saveSettings(patch) {
@@ -100,6 +114,7 @@ export function saveSettings(patch) {
     next[key] = isPlainObject(DEFAULT_SETTINGS[key]) ? { ...settings[key], ...(isPlainObject(value) ? value : {}) } : value;
   }
   settings = mergeSettings(next);
+  applyTimezone();
   writeJson("settings.json", settings);
   return settings;
 }
@@ -172,7 +187,7 @@ export function touchChat(chatId, patch) {
 }
 
 // ---------- Kalici kucuk durum: gunluk sayaclar, son ozet tarihi, mesai disi bildirimleri ----------
-let state = { stats: {}, lastSummaryDate: "", awaySent: {}, ...readJson("state.json", {}) };
+let state = { stats: {}, lastSummaryDate: "", lastBriefDate: "", awaySent: {}, ...readJson("state.json", {}) };
 
 export const getState = () => state;
 
@@ -229,4 +244,39 @@ export function deleteLearned(id) {
   learned = learned.filter((l) => l.id !== id);
   if (learned.length !== before) writeJson("learned.json", learned);
   return learned.length !== before;
+}
+
+// ---------- Ajanda: hatirlatmalar ve "gelince haber ver" bekleme listesi ----------
+// { id, kind: "hatirlatma"|"bekleme", when (ms), text, target: "sahip"|"musteri", message, product,
+//   chatId, name, phone, by: "musteri"|"sahip", done, doneAt, createdAt }
+let agenda = readJson("agenda.json", []);
+
+export const getAgenda = () => agenda;
+
+export function addAgenda(item) {
+  const saved = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, done: false, createdAt: Date.now(), ...item };
+  agenda.push(saved);
+  // Tamamlananlarin yalnizca son 200'u saklanir
+  const finished = agenda.filter((a) => a.done);
+  if (finished.length > 200) {
+    const drop = new Set(finished.slice(0, finished.length - 200).map((a) => a.id));
+    agenda = agenda.filter((a) => !drop.has(a.id));
+  }
+  writeJson("agenda.json", agenda);
+  return saved;
+}
+
+export function updateAgenda(id, patch) {
+  const item = agenda.find((a) => a.id === id);
+  if (!item) return null;
+  Object.assign(item, patch);
+  writeJson("agenda.json", agenda);
+  return item;
+}
+
+export function deleteAgenda(id) {
+  const before = agenda.length;
+  agenda = agenda.filter((a) => a.id !== id);
+  if (agenda.length !== before) writeJson("agenda.json", agenda);
+  return agenda.length !== before;
 }

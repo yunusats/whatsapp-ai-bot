@@ -29,6 +29,9 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Öğrendikleri**: sahibin elle verdiği cevaplar onaylanınca bota öğretilir.
 - **WhatsApp'tan yönetim**: "Kendine mesaj" sohbetine `bot bugünkü siparişler`, `bot 1005'i onayla` gibi komutlar yazılır.
 - **Telefon / bilgisayar mağazası** iş türü: sitede bulunan ürünün linkini gönderir; renk, hafıza ve teknik özellik sorularında internette arar (Gemini: Google Arama, Claude: web araması; olmazsa Wikipedia). Fiyat ve stok yalnızca ayarlı siteden alınır.
+- **Sekreter gibi**: asistana ad ve üslup verilir; "yazıyor…" gösterip uzun cevabı birkaç mesaja böler; müşteri hakkında öğrendiklerini kartına not eder.
+- **Ajanda**: müşteri "yarın arayın" derse hatırlatma kurar, zamanı gelince sahibine (ya da söz verilen müşteriye) yazar; "gelince haber verin" diyenleri bekleme listesine alır; isteğe bağlı sabah ajandası.
+- **Sahip komutları**: `bot yarın 10'da Ahmet'i aramamı hatırlat`, `bot Ali'ye siparişin hazır yaz`, `bot iPhone 16 geldi, bekleyenlere haber ver`.
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
 
 ## Claude kimlik bilgisi

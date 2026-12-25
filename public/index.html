@@ -137,6 +137,7 @@
       <button data-tab="durum" class="active">Durum</button>
       <button data-tab="sohbetler">Sohbetler</button>
       <button data-tab="ayarlar">Ayarlar</button>
+      <button data-tab="ajanda">Ajanda <span class="badge hidden" id="agendaBadge"></span></button>
       <button data-tab="bilgi">Öğrendikleri <span class="badge hidden" id="learnBadge"></span></button>
       <button data-tab="siparisler">Siparişler <span class="badge hidden" id="orderBadge"></span></button>
       <button data-tab="test">Test sohbeti</button>
@@ -240,6 +241,19 @@
         <label class="field">İşletme adı
           <input type="text" id="businessName" placeholder="Örn. Ayşe Butik">
         </label>
+        <div class="row">
+          <label class="field">Asistanın adı
+            <span class="note">Müşteriye kendini bu adla tanıtır. Boş bırakabilirsin.</span>
+            <input type="text" id="assistantName" maxlength="40" placeholder="Örn. Elif">
+          </label>
+          <label class="field">Konuşma tarzı
+            <select id="tone">
+              <option value="samimi">Sıcak ve samimi</option>
+              <option value="resmi">Resmî</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="humanTyping"> <span>İnsan gibi yazsın <span class="meta">("yazıyor…" görünür, uzun cevaplar iki üç mesaja bölünür)</span></span></label>
         <label class="field">İşletme bilgileri
           <span class="note">Bot müşterilere buradaki bilgilere göre cevap verir: adres, çalışma saatleri, kargo ücreti ve süresi, ödeme seçenekleri, iade koşulları, menü/hizmet ve fiyat listesi…</span>
           <textarea id="businessInfo" placeholder="Çalışma saatleri: Hafta içi 09:00-18:00&#10;Kargo: 500 TL üzeri ücretsiz, altı 60 TL. 1-3 iş günü.&#10;Ödeme: Kapıda ödeme veya havale/EFT.&#10;İade: 14 gün içinde."></textarea>
@@ -335,6 +349,23 @@
         </label>
         <label class="check"><input type="checkbox" id="notifyOwner"> Yeni kayıtlarda bana WhatsApp'tan bildir</label>
         <label class="check"><input type="checkbox" id="notifyCustomer"> Sipariş durumunu değiştirdiğimde ya da kargo bilgisi girdiğimde müşteriye WhatsApp'tan haber ver</label>
+        <label class="field">Saat dilimi
+          <span class="note">Çalışma saatleri, hatırlatmalar ve özetler bu saate göre işler. Botun saati şu an: <b id="botTime">—</b></span>
+          <select id="timezone">
+            <option value="">Sunucunun saati (değiştirme)</option>
+            <option value="Europe/Istanbul">Türkiye</option>
+            <option value="Asia/Nicosia">Kıbrıs</option>
+            <option value="Europe/Berlin">Almanya / Orta Avrupa</option>
+            <option value="Europe/Amsterdam">Hollanda</option>
+            <option value="Europe/London">İngiltere</option>
+            <option value="Asia/Baku">Azerbaycan</option>
+            <option value="Asia/Dubai">BAE</option>
+          </select>
+        </label>
+        <div class="row">
+          <label class="check" style="align-self:center"><input type="checkbox" id="briefEnabled"> Her sabah bana günün ajandasını gönder</label>
+          <label class="field">Sabah saati <input type="time" id="briefTime"></label>
+        </div>
         <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük özet gönder (kaç müşteri yazdı, kaç sipariş geldi)</label>
         <div class="row">
           <label class="field">Özet saati <input type="time" id="summaryTime"></label>
@@ -422,6 +453,28 @@
       </div>
     </section>
 
+    <!-- AJANDA -->
+    <section id="tab-ajanda" class="hidden">
+      <h1>Ajanda</h1>
+      <p class="sub">Hatırlatmalar zamanı gelince WhatsApp'tan sana (ya da söz verilen müşteriye) gönderilir. Botun saati: <b id="agendaNow"></b></p>
+      <div class="card">
+        <h2>Hatırlatma ekle</h2>
+        <div class="row">
+          <label class="field">Ne zaman? <input type="datetime-local" id="agendaWhen"></label>
+          <label class="field">Ne hatırlatılsın? <input type="text" id="agendaText" placeholder="Örn. Ahmet Bey'i ara, teklif gönder"></label>
+        </div>
+        <button class="btn" id="agendaAdd" type="button">Ekle</button> <span class="meta" id="agendaMsg" role="status"></span>
+        <p class="hint" style="margin-top:10px">WhatsApp'tan da kurabilirsin: kendi numarana "bot yarın 10'da Ahmet'i aramamı hatırlat" yaz.</p>
+      </div>
+      <div class="card"><h2>Bekleyen hatırlatmalar</h2><div id="agendaReminders"></div></div>
+      <div class="card">
+        <h2>Ürün bekleyen müşteriler</h2>
+        <p class="hint">Ürün gelince kendi numarana "bot iPhone 16 geldi, bekleyenlere haber ver" yaz; bot hepsine mesaj atar.</p>
+        <div id="agendaWaiting"></div>
+      </div>
+      <div class="card"><h2>Son tamamlananlar</h2><div id="agendaDone"></div></div>
+    </section>
+
     <!-- OGRENDIKLERI -->
     <section id="tab-bilgi" class="hidden">
       <h1>Botun öğrendikleri</h1>
@@ -493,6 +546,7 @@ document.querySelectorAll("nav button").forEach((btn) => btn.addEventListener("c
   if (currentTab === "siparisler") loadOrders();
   if (currentTab === "sohbetler") loadChats();
   if (currentTab === "bilgi") loadLearned();
+  if (currentTab === "ajanda") loadAgenda();
 }));
 
 // ---------- Durum ----------
@@ -548,6 +602,8 @@ async function refreshStatus() {
   if (document.activeElement !== $("botEnabled")) $("botEnabled").checked = st.botEnabled;
   $("orderBadge").textContent = st.newOrders;
   $("orderBadge").classList.toggle("hidden", !st.newOrders);
+  $("agendaBadge").textContent = st.agendaCount; $("agendaBadge").classList.toggle("hidden", !st.agendaCount);
+  $("botTime").textContent = st.botTime || "—";
   if (st.newOrders !== lastNewOrders) { lastNewOrders = st.newOrders; if (currentTab === "siparisler") loadOrders(); }
   $("logList").replaceChildren(...(st.logs.length ? st.logs.map((l) =>
     el("li", { className: l.level === "error" ? "error" : "" },
@@ -640,6 +696,43 @@ $("chatNoteSave").addEventListener("click", async () => {
   await api(`/api/chats/${encodeURIComponent(openChat.id)}/note`, { note: $("chatNote").value });
   $("chatNoteSave").textContent = "Kaydedildi ✓";
   setTimeout(() => { $("chatNoteSave").textContent = "Kaydet"; }, 2000);
+});
+
+// ---------- Ajanda ----------
+async function loadAgenda() {
+  const a = await api("/api/agenda");
+  $("agendaNow").textContent = a.now;
+  const when = (ms) => new Date(ms).toLocaleString("tr-TR", { weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const row = (i, open) => {
+    const who = [i.name, i.phone].filter(Boolean).join(" · ");
+    const acts = [];
+    if (open && i.kind === "hatirlatma") {
+      const ok = el("button", { className: "btn ghost", type: "button", textContent: "Tamamlandı" });
+      ok.addEventListener("click", async () => { await api(`/api/agenda/${i.id}/done`, {}); loadAgenda(); });
+      acts.push(ok);
+    }
+    const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { await api(`/api/agenda/${i.id}`, undefined, "DELETE"); loadAgenda(); });
+    acts.push(del);
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" },
+        el("div", {}, i.kind === "bekleme" ? el("b", { textContent: i.product }) : el("b", { textContent: when(i.when) + " — " }), i.kind === "bekleme" ? "" : i.text),
+        i.target === "musteri" ? el("div", { className: "meta", textContent: "Müşteriye gidecek mesaj: " + (i.message || "") }) : null,
+        who ? el("div", { className: "meta", textContent: who }) : null,
+        i.failed ? el("div", { className: "meta", textContent: "Gönderilemedi" }) : null),
+      el("div", { className: "acts" }, ...acts));
+  };
+  const fill = (id, list, open, empty) => $(id).replaceChildren(...(list.length ? list.map((i) => row(i, open)) : [el("p", { className: "meta", textContent: empty })]));
+  fill("agendaReminders", a.reminders, true, "Bekleyen hatırlatma yok.");
+  fill("agendaWaiting", a.waiting, true, "Ürün bekleyen müşteri yok. Müşteri \"gelince haber verin\" dediğinde bot buraya ekler.");
+  fill("agendaDone", a.done, false, "Henüz tamamlanan yok.");
+}
+$("agendaAdd").addEventListener("click", async () => {
+  const when = $("agendaWhen").value, text = $("agendaText").value.trim();
+  if (!when || !text) { $("agendaMsg").textContent = "Zamanı ve metni doldur."; return; }
+  const r = await fetch("/api/agenda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ when, text }) }).then((x) => x.json());
+  $("agendaMsg").textContent = r.error || "Eklendi ✓";
+  if (!r.error) { $("agendaText").value = ""; loadAgenda(); }
 });
 
 // ---------- Botun ogrendikleri ----------
@@ -756,6 +849,8 @@ function fillSettings(s) {
   $("aiProvider").value = s.ai.provider; setGeminiModel(s.ai.geminiModel);
   $("geminiKey").value = ""; $("geminiKey").placeholder = s.ai.geminiKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "Anahtarı buraya yapıştır";
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
+  $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("humanTyping").checked = s.humanTyping;
+  $("timezone").value = s.timezone; $("briefEnabled").checked = s.morningBrief.enabled; $("briefTime").value = s.morningBrief.time;
   $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time;
   $("webSearch").checked = s.webSearch; $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
   $("followEnabled").checked = s.followUp.enabled; $("followHours").value = s.followUp.hours; $("followMessage").value = s.followUp.message;
@@ -783,6 +878,8 @@ function readSettings() {
       days: [...document.querySelectorAll("#hoursDays input:checked")].map((c) => Number(c.value)),
     },
     dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value },
+    assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
+    timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
     webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
     followUp: { enabled: $("followEnabled").checked, hours: Number($("followHours").value), message: $("followMessage").value },
     ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value,

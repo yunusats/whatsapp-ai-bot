@@ -14,6 +14,10 @@ import {
   clearHistory,
   getChat,
   touchChat,
+  getAgenda,
+  addAgenda,
+  updateAgenda,
+  deleteAgenda,
   getLearned,
   addLearned,
   updateLearned,
@@ -38,6 +42,9 @@ import {
   notifyCustomer,
 } from "./whatsapp.js";
 import { listGeminiModels } from "./gemini.js";
+import { parseWhen } from "./extras.js";
+
+const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
 import { ordersToCsv, buildDailySummary, isWithinHours, VOICE_PROVIDERS } from "./extras.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
 import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
@@ -110,6 +117,8 @@ app.get("/api/status", (req, res) => {
     update: getUpdateState(),
     authEnabled,
     withinHours: isWithinHours(),
+    botTime: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+    agendaCount: getAgenda().filter((a) => !a.done).length,
   });
 });
 
@@ -122,7 +131,7 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
@@ -157,6 +166,15 @@ app.post("/api/settings", (req, res) => {
       hours.message = body.hours.message.trim().slice(0, 1000);
     }
     patch.hours = hours;
+  }
+  if (typeof body.assistantName === "string") patch.assistantName = body.assistantName.replace(/[\n\r"]/g, " ").trim().slice(0, 40);
+  if (["samimi", "resmi"].includes(body.tone)) patch.tone = body.tone;
+  if (typeof body.timezone === "string" && (body.timezone === "" || TIMEZONES.includes(body.timezone))) patch.timezone = body.timezone;
+  if (body.morningBrief && typeof body.morningBrief === "object") {
+    const brief = {};
+    if (typeof body.morningBrief.enabled === "boolean") brief.enabled = body.morningBrief.enabled;
+    if (isTime(body.morningBrief.time)) brief.time = body.morningBrief.time;
+    patch.morningBrief = brief;
   }
   if (body.dailySummary && typeof body.dailySummary === "object") {
     const summary = {};
@@ -346,6 +364,35 @@ app.get("/api/gemini-models", async (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
+
+// ---------- Ajanda: hatirlatmalar ve bekleme listesi ----------
+app.get("/api/agenda", (req, res) => {
+  const items = getAgenda();
+  res.json({
+    now: new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" }),
+    reminders: items.filter((a) => a.kind === "hatirlatma" && !a.done).sort((a, b) => a.when - b.when),
+    waiting: items.filter((a) => a.kind === "bekleme" && !a.done),
+    done: items.filter((a) => a.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 15),
+  });
+});
+
+app.post("/api/agenda", (req, res) => {
+  const text = String(req.body?.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "Hatırlatma metni gerekli" });
+  try {
+    res.json(addAgenda({ kind: "hatirlatma", when: parseWhen(req.body?.when), text, target: "sahip", by: "sahip" }));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/api/agenda/:id/done", (req, res) => {
+  const item = updateAgenda(req.params.id, { done: true, doneAt: Date.now() });
+  if (!item) return res.status(404).json({ error: "Bulunamadı" });
+  res.json(item);
+});
+
+app.delete("/api/agenda/:id", (req, res) => res.json({ deleted: deleteAgenda(req.params.id) }));
 
 // ---------- Botun ogrendikleri (sahibin cevaplari; onaylananlar bota ogretilir) ----------
 app.get("/api/learned", (req, res) => res.json(getLearned()));
