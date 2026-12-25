@@ -37,6 +37,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private static final String PREFS = "bot";
     private static final String KEY_URL = "server_url";
+    private static final String KEY_DEFAULT = "default_server";
     private static final int INK = Color.rgb(29, 42, 36);
     private static final int ACCENT = Color.rgb(15, 107, 79);
     private static final int PAPER = Color.rgb(244, 241, 234);
@@ -52,7 +53,12 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(INK);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl = prefs.getString(KEY_URL, null);
-        if (baseUrl == null) baseUrl = normalize(BuildConfig.DEFAULT_SERVER);
+        // Gomulu adres degistiyse (yeni surum) eski kayitli adresin yerine o kullanilir.
+        String builtIn = normalize(BuildConfig.DEFAULT_SERVER);
+        if (builtIn != null && !builtIn.equals(prefs.getString(KEY_DEFAULT, null))) {
+            baseUrl = builtIn;
+            prefs.edit().putString(KEY_DEFAULT, builtIn).putString(KEY_URL, builtIn).apply();
+        }
         if (baseUrl == null) {
             showSetup(null, null, "");
         } else {
