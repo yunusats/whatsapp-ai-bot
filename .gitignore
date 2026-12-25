@@ -5,3 +5,4 @@ dist/
 electron/app-config.json
 .env
 indirilenler/
+.hostinger/
