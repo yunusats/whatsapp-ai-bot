@@ -17,7 +17,9 @@ import {
   DATA_DIR,
   MEDIA_DIR,
   getSettings,
+  getHistory,
   appendHistory,
+  addLearned,
   getChats,
   getChat,
   touchChat,
@@ -26,8 +28,17 @@ import {
   bumpStat,
   dayKey,
 } from "./store.js";
-import { generateReply } from "./ai.js";
-import { isWithinHours, transcribe, buildDailySummary, isSummaryDue } from "./extras.js";
+import { generateReply, generateAdminReply } from "./ai.js";
+import {
+  isWithinHours,
+  transcribe,
+  buildDailySummary,
+  isSummaryDue,
+  statusMessage,
+  orderChatId,
+  followUpDue,
+  learnablePair,
+} from "./extras.js";
 
 const AUTH_DIR = path.join(DATA_DIR, "auth");
 const DEBOUNCE_MS = 3000; // art arda gelen mesajlari tek cevapta topla
@@ -35,6 +46,8 @@ const MAX_AGE_MS = 30 * 60 * 1000; // bundan eski mesajlara cevap verme
 const ERROR_NOTIFY_GAP_MS = 30 * 60 * 1000;
 const AWAY_MESSAGE_GAP_MS = 6 * 60 * 60 * 1000; // sabit mesai disi mesaji ayni kisiye en fazla 6 saatte bir
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// Sahibin yonetim komutu: kendi kendine yazdigi sohbette ya da bildirim numarasindan "bot ..." ile baslayan mesaj
+const ADMIN_PREFIX = /^\s*\/?bot[\s,:]+/i;
 
 const state = { connection: "baslatiliyor", qr: null, me: null, pairingCode: null };
 const logs = [];
@@ -93,6 +106,36 @@ export async function sendToOwner(text) {
     log(`Sahibe bildirim gönderilemedi: ${err.message}`, "error");
     return false;
   }
+}
+
+/** Siparis durumu degisince musteriye haber verir. kind: onaylandi | tamamlandi | iptal | kargo | odeme */
+export async function notifyCustomer(order, kind) {
+  if (!getSettings().notifyCustomer || order.test) return false;
+  const text = statusMessage(order, kind);
+  const jid = orderChatId(order);
+  if (!text || !jid) return false;
+  try {
+    await sendText(jid, text);
+    appendHistory(jid, "assistant", text);
+    if (getChat(jid)) touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
+    log(`Müşteriye bildirildi (#${order.no}): ${kind}`);
+    return true;
+  } catch (err) {
+    log(`Müşteriye bildirim gönderilemedi (#${order.no}): ${err.message}`, "error");
+    return false;
+  }
+}
+
+/** Sahibin elle verdigi cevabi, onceki musteri sorusuyla birlikte "ogrenilecekler" listesine (onay bekler) ekler. */
+function captureLearning(jid, reply) {
+  const pair = learnablePair(getHistory(jid).at(-1), reply);
+  if (pair) addLearned({ ...pair, approved: false, source: getChat(jid)?.name || getChat(jid)?.phone || "" });
+}
+
+async function runAdmin(jid, command) {
+  log(`Yönetim komutu: ${command.slice(0, 80)}`);
+  const result = await generateAdminReply({ text: command, onOrderUpdate: (order, kind) => notifyCustomer(order, kind) });
+  await sendText(jid, result.text || `⚠️ ${result.error}`);
 }
 
 export function formatOrder(order) {
@@ -201,7 +244,26 @@ async function runChat(jid) {
         awayNote,
         onOrder: async (order) => {
           log(`Yeni ${order.type} #${order.no} — ${order.customerName}`);
+          touchChat(jid, { interestTs: 0 }); // siparis verdi: takip mesaji gerekmez
           await sendToOwner(formatOrder(order));
+        },
+        onInterest: () => touchChat(jid, { interestTs: Date.now() }),
+        onPayment: async ({ order, info }) => {
+          log(`Ödeme bildirimi (${label()})${order ? ` #${order.no}` : ""}`);
+          const text = `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
+          const receipt = getHistory(jid).filter((m) => m.role === "user" && m.image).at(-1);
+          const owner = digits(getSettings().ownerNumber);
+          let sent = false;
+          if (receipt && owner && getSettings().notifyOwner) {
+            try {
+              const data = fs.readFileSync(path.join(MEDIA_DIR, path.basename(receipt.image)));
+              await sendContent(`${owner}@s.whatsapp.net`, { image: data, mimetype: receipt.mime || "image/jpeg", caption: text });
+              sent = true;
+            } catch {
+              /* gorsel gonderilemezse yalnizca metin */
+            }
+          }
+          if (!sent) await sendToOwner(text);
         },
         onHandoff: async ({ reason, summary }) => {
           bumpStat("handoffs");
@@ -268,8 +330,16 @@ async function handleIncoming(msg) {
   if (msg.key.fromMe) {
     // Botun kendi mesaji degilse isletme sahibi telefondan yazmistir: botu bu sohbette beklet.
     if (botSending.has(jid) || sentIds.has(msg.key.id)) return;
+    const user = jid.split("@")[0].split(":")[0];
+    const selfChat = (state.me?.number && phoneOf(jid) === state.me.number) || (state.me?.lid && user === state.me.lid);
+    if (selfChat) {
+      // Kendi kendine yazilan sohbet: yalnizca "bot ..." ile baslayan mesajlar yonetim komutudur
+      if (ADMIN_PREFIX.test(plainText)) await runAdmin(jid, plainText.replace(ADMIN_PREFIX, ""));
+      return;
+    }
     if (!getChat(jid)) return; // musteri sohbeti degil (ornegin sahibin kendi yazismalari)
     pauseForHuman(jid);
+    captureLearning(jid, plainText);
     appendHistory(jid, "assistant", plainText, { by: "yetkili" });
     touchChat(jid, { lastTs: Date.now(), lastText: plainText, lastRole: "assistant" });
     return;
@@ -278,7 +348,15 @@ async function handleIncoming(msg) {
   const phone = phoneOf(jid) || phoneOf(msg.key.remoteJidAlt) || phoneOf(msg.key.participantAlt);
   const ignored = String(settings.ignoreNumbers || "").split(/[\s,;]+/).map(digits).filter(Boolean);
   if (phone && ignored.includes(phone)) return;
-  if (phone && phone === digits(settings.ownerNumber) && phone === state.me?.number) return; // kendine not
+  if (phone && phone === digits(settings.ownerNumber)) {
+    if (phone === state.me?.number) return; // kendine not
+    // Sahibi baska bir numaradan "bot ..." yazarsa yonetim komutu; diger mesajlari musteri gibi islenir (deneme icin)
+    if (ADMIN_PREFIX.test(plainText)) {
+      sock?.readMessages([msg.key]).catch(() => {});
+      await runAdmin(jid, plainText.replace(ADMIN_PREFIX, ""));
+      return;
+    }
+  }
 
   c.meta = { phone, name: msg.pushName || c.meta.name || "" };
   const { text, extra } = await readMedia(msg, content, plainText);
@@ -313,6 +391,7 @@ export function setChatBot(jid, on) {
 export async function sendManual(jid, text) {
   if (!getChat(jid)) throw new Error("Sohbet bulunamadı");
   await sendText(jid, text);
+  captureLearning(jid, text);
   appendHistory(jid, "assistant", text, { by: "yetkili" });
   touchChat(jid, { lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "assistant" });
   pauseForHuman(jid);
@@ -355,7 +434,11 @@ export async function startWhatsApp() {
       state.connection = "bagli";
       state.qr = null;
       state.pairingCode = null;
-      state.me = { number: digits(socket.user?.id?.split("@")[0].split(":")[0]), name: socket.user?.name || "" };
+      state.me = {
+        number: digits(socket.user?.id?.split("@")[0].split(":")[0]),
+        lid: (socket.user?.lid || "").split("@")[0].split(":")[0],
+        name: socket.user?.name || "",
+      };
       log(`WhatsApp bağlandı: ${state.me.number}`);
     }
     if (update.connection === "close") {
@@ -416,11 +499,29 @@ let summaryTimer = null;
 export function startDailySummary() {
   if (summaryTimer) return;
   summaryTimer = setInterval(async () => {
-    if (state.connection !== "bagli" || !isSummaryDue()) return;
+    if (state.connection !== "bagli") return;
+    await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
+    if (!isSummaryDue()) return;
     if (await sendToOwner(buildDailySummary())) {
       setState({ lastSummaryDate: dayKey() });
       log("Günlük özet gönderildi");
     }
   }, 60 * 1000);
   summaryTimer.unref();
+}
+
+/** Urun sorup siparis vermeyen musterilere takip mesaji: dakikada en fazla bir kisi, yalnizca gunduz ve mesai icinde. */
+async function sendFollowUp() {
+  const settings = getSettings();
+  const hour = new Date().getHours();
+  if (!settings.followUp.enabled || !settings.botEnabled || !isWithinHours() || hour < 9 || hour >= 21) return;
+  const jid = followUpDue(getChats())[0];
+  if (!jid) return;
+  touchChat(jid, { interestTs: 0 }); // her ilgi icin yalnizca bir kez
+  if (Date.now() < (chats.get(jid)?.pausedUntil || 0)) return; // yetkili sohbette
+  const text = settings.followUp.message;
+  await sendText(jid, text);
+  appendHistory(jid, "assistant", text);
+  touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
+  log(`Takip mesajı gönderildi: ${getChat(jid)?.phone || jid}`);
 }

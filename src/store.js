@@ -63,8 +63,16 @@ export const DEFAULT_SETTINGS = {
     message: "Şu an mesai saatleri dışındayız. Mesajınızı aldık, mesai başladığında size döneceğiz.",
   },
   dailySummary: { enabled: false, time: "21:00" },
+  paymentInfo: "", // IBAN / odeme talimati: musteri havale-EFT secerse bot bunu paylasir
+  notifyCustomer: true, // siparis durumu degisince musteriye haber ver
+  followUp: {
+    enabled: false,
+    hours: 24,
+    message: "Merhaba 👋 Sorduğunuz ürünle ilgili yardımcı olabileceğim bir şey var mı? Sipariş vermek isterseniz buradayım.",
+  },
   voice: { enabled: false, provider: "groq", apiKey: "" },
-  ai: { apiKey: "", model: "claude-opus-5-6", effort: "low" },
+  // provider: "claude" | "gemini". Gemini anahtari ve modeli ayri tutulur; saglayici degisince digeri silinmez.
+  ai: { provider: "claude", apiKey: "", model: "claude-opus-5-6", effort: "low", geminiKey: "", geminiModel: "gemini-flash-latest" },
 };
 
 const isPlainObject = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -188,4 +196,36 @@ export function bumpStat(key, uniqueId) {
   stats[day] = today;
   for (const old of Object.keys(stats).sort().slice(0, -14)) delete stats[old]; // son 14 gun
   setState({ stats });
+}
+
+// ---------- Ogrenilenler: isletme sahibinin verdigi cevaplar (onaylananlar bota ogretilir) ----------
+// [{ id, q, a, approved, source, ts }]
+let learned = readJson("learned.json", []);
+
+export const getLearned = () => learned;
+
+export function addLearned({ q, a, approved = false, source = "" }) {
+  const item = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, q, a, approved, source, ts: Date.now() };
+  learned.unshift(item);
+  // Onay bekleyenler birikmesin: en fazla 100 bekleyen + 200 onayli tutulur
+  const pending = learned.filter((l) => !l.approved).slice(0, 100);
+  const approvedItems = learned.filter((l) => l.approved).slice(0, 200);
+  learned = learned.filter((l) => pending.includes(l) || approvedItems.includes(l));
+  writeJson("learned.json", learned);
+  return item;
+}
+
+export function updateLearned(id, patch) {
+  const item = learned.find((l) => l.id === id);
+  if (!item) return null;
+  Object.assign(item, patch);
+  writeJson("learned.json", learned);
+  return item;
+}
+
+export function deleteLearned(id) {
+  const before = learned.length;
+  learned = learned.filter((l) => l.id !== id);
+  if (learned.length !== before) writeJson("learned.json", learned);
+  return learned.length !== before;
 }

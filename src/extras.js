@@ -102,3 +102,55 @@ export function ordersToCsv(orders) {
   ]);
   return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(";")).join("\r\n") + "\r\n";
 }
+
+// ---------- Musteriye siparis durumu mesaji ----------
+/** kind: onaylandi | tamamlandi | iptal | kargo | odeme. Haber verilmeyecek durumlarda null. */
+export function statusMessage(order, kind) {
+  const title = `${order.type || "Kayıt"} #${order.no}`;
+  switch (kind) {
+    case "onaylandi":
+      return `✅ ${title} onaylandı.`;
+    case "tamamlandi":
+      return `🎉 ${title} tamamlandı. Bizi tercih ettiğiniz için teşekkür ederiz!`;
+    case "iptal":
+      return `${title} iptal edildi. Bir sorunuz varsa buradan yazabilirsiniz.`;
+    case "kargo":
+      return order.tracking ? `🚚 ${title} için kargo/teslimat bilgisi: ${order.tracking}` : null;
+    case "odeme":
+      return `💳 ${title} için ödemeniz alındı. Teşekkür ederiz!`;
+    default:
+      return null;
+  }
+}
+
+/** Siparisin ait oldugu WhatsApp sohbeti (yoksa null). */
+export function orderChatId(order) {
+  if (/@(s\.whatsapp\.net|lid)$/.test(order.chatId || "")) return order.chatId;
+  const digits = String(order.whatsapp || "").replace(/\D/g, "");
+  return digits.length >= 10 ? `${digits}@s.whatsapp.net` : null;
+}
+
+// ---------- Takip mesaji: urun sorup siparis vermeyen musteriye bir kez donulur ----------
+const FOLLOW_UP_MAX_AGE_MS = 72 * 60 * 60 * 1000;
+
+/** Takip mesaji zamani gelen sohbetlerin kimlikleri (en eski once). chats: { id: { interestTs, lastTs, botOff } } */
+export function followUpDue(chats, now = Date.now()) {
+  const f = getSettings().followUp;
+  if (!f.enabled) return [];
+  const wait = Math.min(72, Math.max(1, Number(f.hours) || 24)) * 60 * 60 * 1000;
+  return Object.entries(chats)
+    .filter(([, c]) => c.interestTs && !c.botOff && now - (c.lastTs || 0) >= wait && now - c.interestTs <= FOLLOW_UP_MAX_AGE_MS)
+    .sort((a, b) => a[1].interestTs - b[1].interestTs)
+    .map(([id]) => id);
+}
+
+// ---------- Senden ogrenme: sahibin elle verdigi cevap, onceki musteri sorusuyla eslestirilir ----------
+/** Kaydetmeye deger bir soru-cevap ciftiyse { q, a } doner, degilse null. */
+export function learnablePair(previous, reply) {
+  if (!previous || previous.role !== "user") return null;
+  const q = String(previous.text || "").trim();
+  const a = String(reply || "").trim();
+  if (q.length < 6 || a.length < 3 || q.length > 500 || a.length > 800) return null;
+  if (q.startsWith("[") || a.startsWith("[")) return null; // fotograf, ses vb. yer tutuculari
+  return { q, a };
+}

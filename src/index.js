@@ -12,6 +12,12 @@ import {
   getHistory,
   appendHistory,
   clearHistory,
+  getChat,
+  touchChat,
+  getLearned,
+  addLearned,
+  updateLearned,
+  deleteLearned,
 } from "./store.js";
 import { PRESETS } from "./presets.js";
 import { searchProducts } from "./products.js";
@@ -29,7 +35,9 @@ import {
   setChatBot,
   sendManual,
   startDailySummary,
+  notifyCustomer,
 } from "./whatsapp.js";
+import { listGeminiModels } from "./gemini.js";
 import { ordersToCsv, buildDailySummary, isWithinHours, VOICE_PROVIDERS } from "./extras.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
 import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
@@ -84,6 +92,8 @@ function publicSettings() {
   const s = structuredClone(getSettings());
   s.ai.apiKeySet = Boolean(s.ai.apiKey);
   s.ai.apiKey = "";
+  s.ai.geminiKeySet = Boolean(s.ai.geminiKey);
+  s.ai.geminiKey = "";
   s.site.wcSecretSet = Boolean(s.site.wcSecret);
   s.site.wcSecret = "";
   s.voice.apiKeySet = Boolean(s.voice.apiKey);
@@ -112,10 +122,10 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
-  for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers"]) {
+  for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
   if (typeof body.businessType === "string" && PRESETS[body.businessType]) patch.businessType = body.businessType;
@@ -154,6 +164,15 @@ app.post("/api/settings", (req, res) => {
     if (isTime(body.dailySummary.time)) summary.time = body.dailySummary.time;
     patch.dailySummary = summary;
   }
+  if (body.followUp && typeof body.followUp === "object") {
+    const followUp = {};
+    if (typeof body.followUp.enabled === "boolean") followUp.enabled = body.followUp.enabled;
+    if (body.followUp.hours !== undefined) followUp.hours = Math.min(72, Math.max(1, Math.round(Number(body.followUp.hours) || 24)));
+    if (typeof body.followUp.message === "string" && body.followUp.message.trim()) {
+      followUp.message = body.followUp.message.trim().slice(0, 1000);
+    }
+    patch.followUp = followUp;
+  }
   if (body.voice && typeof body.voice === "object") {
     const voice = {};
     if (typeof body.voice.enabled === "boolean") voice.enabled = body.voice.enabled;
@@ -168,6 +187,10 @@ app.post("/api/settings", (req, res) => {
     if (["low", "medium", "high"].includes(body.ai.effort)) ai.effort = body.ai.effort;
     if (typeof body.ai.apiKey === "string" && body.ai.apiKey.trim()) ai.apiKey = body.ai.apiKey.trim();
     if (body.ai.clearApiKey === true) ai.apiKey = "";
+    if (["claude", "gemini"].includes(body.ai.provider)) ai.provider = body.ai.provider;
+    if (typeof body.ai.geminiModel === "string" && /^gemini-[a-z0-9.-]{1,60}$/.test(body.ai.geminiModel)) ai.geminiModel = body.ai.geminiModel;
+    if (typeof body.ai.geminiKey === "string" && body.ai.geminiKey.trim()) ai.geminiKey = body.ai.geminiKey.trim().slice(0, 200);
+    if (body.ai.clearGeminiKey === true) ai.geminiKey = "";
     patch.ai = ai;
   }
   saveSettings(patch);
@@ -186,18 +209,35 @@ app.get("/api/orders.csv", (req, res) => {
 });
 
 // Kargo takip bilgisi: musteri siparisini sordugunda bot bunu soyler.
-app.post("/api/orders/:no/tracking", (req, res) => {
-  const order = updateOrder(Number(req.params.no), { tracking: String(req.body?.tracking || "").trim().slice(0, 300) });
-  if (!order) return res.status(404).json({ error: "Kayıt bulunamadı" });
-  res.json(order);
+app.post("/api/orders/:no/tracking", async (req, res) => {
+  const before = getOrders().find((o) => o.no === Number(req.params.no));
+  if (!before) return res.status(404).json({ error: "Kayıt bulunamadı" });
+  const tracking = String(req.body?.tracking || "").trim().slice(0, 300);
+  const changed = tracking !== (before.tracking || "");
+  const order = updateOrder(before.no, { tracking });
+  const notified = changed && tracking ? await notifyCustomer(order, "kargo") : false;
+  res.json({ ...order, notified });
 });
 
-app.post("/api/orders/:no/status", (req, res) => {
+// Odeme alindi isareti: musteriye "odemeniz alindi" mesaji gider.
+app.post("/api/orders/:no/paid", async (req, res) => {
+  const before = getOrders().find((o) => o.no === Number(req.params.no));
+  if (!before) return res.status(404).json({ error: "Kayıt bulunamadı" });
+  const paid = req.body?.paid === true;
+  const order = updateOrder(before.no, { paid });
+  const notified = paid && !before.paid ? await notifyCustomer(order, "odeme") : false;
+  res.json({ ...order, notified });
+});
+
+app.post("/api/orders/:no/status", async (req, res) => {
   const status = req.body?.status;
   if (!ORDER_STATUSES.includes(status)) return res.status(400).json({ error: "Geçersiz durum" });
-  const order = updateOrder(Number(req.params.no), { status });
-  if (!order) return res.status(404).json({ error: "Kayıt bulunamadı" });
-  res.json(order);
+  const before = getOrders().find((o) => o.no === Number(req.params.no));
+  if (!before) return res.status(404).json({ error: "Kayıt bulunamadı" });
+  const changed = before.status !== status;
+  const order = updateOrder(before.no, { status });
+  const notified = changed ? await notifyCustomer(order, status) : false;
+  res.json({ ...order, notified });
 });
 
 app.delete("/api/orders/:no", (req, res) => {
@@ -242,6 +282,9 @@ app.post("/api/test-chat", async (req, res) => {
       events.push(`Ürün görseli gönderildi: ${url}${caption ? ` — ${caption}` : ""}`);
     },
     onNotice: (text) => events.push(text),
+    onPayment: async ({ order, info }) => {
+      events.push(`Ödeme bildirimi sahibine iletildi${order ? ` (#${order.no})` : ""}${info ? `: ${info}` : ""}`);
+    },
   });
   if (result.text) appendHistory(TEST_CHAT, "assistant", result.text);
   res.json({ ...result, events });
@@ -277,6 +320,54 @@ app.post("/api/chats/:id/send", async (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
+
+// Musteri karti: sahibin notu + bu musterinin onceki kayitlari
+app.get("/api/chats/:id/card", (req, res) => {
+  const chat = getChat(req.params.id);
+  if (!chat) return res.status(404).json({ error: "Sohbet bulunamadı" });
+  const last10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+  const orders = getOrders()
+    .filter((o) => !o.test && (o.chatId === req.params.id || (chat.phone && last10(o.whatsapp) === last10(chat.phone))))
+    .slice(0, 10)
+    .map((o) => ({ no: o.no, type: o.type, status: o.status, createdAt: o.createdAt, total: o.total, items: o.items.map((i) => `${i.qty} x ${i.name}`) }));
+  res.json({ note: chat.note || "", orders });
+});
+
+app.post("/api/chats/:id/note", (req, res) => {
+  if (!getChat(req.params.id)) return res.status(404).json({ error: "Sohbet bulunamadı" });
+  res.json(touchChat(req.params.id, { note: String(req.body?.note || "").trim().slice(0, 1000) }));
+});
+
+// Kayitli Gemini anahtarinin kullanabildigi modeller (anahtarin calistigini da gosterir)
+app.get("/api/gemini-models", async (req, res) => {
+  try {
+    res.json({ models: await listGeminiModels() });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ---------- Botun ogrendikleri (sahibin cevaplari; onaylananlar bota ogretilir) ----------
+app.get("/api/learned", (req, res) => res.json(getLearned()));
+
+app.post("/api/learned", (req, res) => {
+  const q = String(req.body?.q || "").trim().slice(0, 500);
+  const a = String(req.body?.a || "").trim().slice(0, 800);
+  if (!q || !a) return res.status(400).json({ error: "Soru ve cevap gerekli" });
+  res.json(addLearned({ q, a, approved: true, source: "elle eklendi" }));
+});
+
+app.post("/api/learned/:id", (req, res) => {
+  const patch = {};
+  if (typeof req.body?.approved === "boolean") patch.approved = req.body.approved;
+  if (typeof req.body?.q === "string" && req.body.q.trim()) patch.q = req.body.q.trim().slice(0, 500);
+  if (typeof req.body?.a === "string" && req.body.a.trim()) patch.a = req.body.a.trim().slice(0, 800);
+  const item = updateLearned(req.params.id, patch);
+  if (!item) return res.status(404).json({ error: "Bulunamadı" });
+  res.json(item);
+});
+
+app.delete("/api/learned/:id", (req, res) => res.json({ deleted: deleteLearned(req.params.id) }));
 
 // Musterilerin gonderdigi fotograflar (yalnizca dosya adi kabul edilir)
 app.get("/api/media/:name", (req, res) => {

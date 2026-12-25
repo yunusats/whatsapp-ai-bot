@@ -21,6 +21,13 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Çalışma saatleri**: mesai dışında not düşer ya da sabit mesaj gönderir.
 - **Excel'e aktarma** ve **günlük özet** (WhatsApp'tan sahibine).
 - **Sesli mesaj**: Groq/OpenAI Whisper anahtarı girilirse yazıya çevrilip cevaplanır.
+- **Claude ya da Gemini**: Ayarlar → Yapay zekâ bölümünden seçilir. Gemini için Google AI Studio'dan alınan anahtar yapıştırılır (ücretsiz kullanımın istek sınırı vardır).
+- **Sipariş durumu bildirimi**: durum değişince ya da kargo bilgisi girilince müşteriye WhatsApp mesajı gider.
+- **Ödeme**: IBAN/ödeme bilgisini paylaşır; müşteri dekont gönderince sahibine haber verir, ödemeyi sahibi onaylar.
+- **Müşteri kartı**: müşterinin önceki kayıtlarını ve sahibin notunu hatırlar.
+- **Takip mesajı**: ürün sorup sipariş vermeyene bir kez hatırlatma (isteğe bağlı).
+- **Öğrendikleri**: sahibin elle verdiği cevaplar onaylanınca bota öğretilir.
+- **WhatsApp'tan yönetim**: "Kendine mesaj" sohbetine `bot bugünkü siparişler`, `bot 1005'i onayla` gibi komutlar yazılır.
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
 
 ## Claude kimlik bilgisi

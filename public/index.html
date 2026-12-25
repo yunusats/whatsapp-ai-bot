@@ -110,6 +110,11 @@
   .toolbar { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 14px; }
   .track { display: flex; gap: 8px; margin-top: 10px; }
   .track input { margin: 0; }
+  .learn { border-top: 1px solid var(--line); padding: 12px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
+  .learn .qa { min-width: 0; word-break: break-word; }
+  .learn .acts { display: flex; gap: 8px; align-items: flex-start; }
+  .learn .acts .btn { padding: 5px 12px; }
+  .cardbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: #fff; font-size: 14px; }
   .hidden { display: none !important; }
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
@@ -132,6 +137,7 @@
       <button data-tab="durum" class="active">Durum</button>
       <button data-tab="sohbetler">Sohbetler</button>
       <button data-tab="ayarlar">Ayarlar</button>
+      <button data-tab="bilgi">Öğrendikleri <span class="badge hidden" id="learnBadge"></span></button>
       <button data-tab="siparisler">Siparişler <span class="badge hidden" id="orderBadge"></span></button>
       <button data-tab="test">Test sohbeti</button>
     </nav>
@@ -204,6 +210,13 @@
           <button class="btn ghost" id="chatBack">← Geri</button>
           <div class="who"><b id="chatName"></b><span class="meta" id="chatPhone"></span></div>
           <label class="check" style="margin:0"><input type="checkbox" id="chatBotOn"> Bot bu sohbette açık</label>
+        </div>
+        <div class="cardbox">
+          <div id="chatOrders" class="meta"></div>
+          <div class="track">
+            <input type="text" id="chatNote" placeholder="Bu müşteri hakkında not (bot da görür). Örn. toptancı, %10 indirimli" aria-label="Müşteri notu">
+            <button class="btn ghost" type="button" id="chatNoteSave">Kaydet</button>
+          </div>
         </div>
         <div class="chat" id="chatMessages" aria-live="polite"></div>
         <form class="send" id="manualForm">
@@ -321,6 +334,7 @@
           <input type="text" id="ownerNumber" placeholder="905xxxxxxxxx" inputmode="tel">
         </label>
         <label class="check"><input type="checkbox" id="notifyOwner"> Yeni kayıtlarda bana WhatsApp'tan bildir</label>
+        <label class="check"><input type="checkbox" id="notifyCustomer"> Sipariş durumunu değiştirdiğimde ya da kargo bilgisi girdiğimde müşteriye WhatsApp'tan haber ver</label>
         <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük özet gönder (kaç müşteri yazdı, kaç sipariş geldi)</label>
         <div class="row">
           <label class="field">Özet saati <input type="time" id="summaryTime"></label>
@@ -329,7 +343,21 @@
       </div>
 
       <div class="card">
+        <h2>Ödeme ve takip</h2>
+        <label class="field">Ödeme bilgileri (IBAN vb.)
+          <span class="note">Müşteri havale/EFT ile ödemek isterse bot bunu paylaşır. Müşteri dekont gönderince bot sana haber verir; ödemeyi sen onaylarsın.</span>
+          <textarea id="paymentInfo" style="min-height:70px" placeholder="Banka: …&#10;IBAN: TR…&#10;Alıcı: …&#10;Açıklamaya sipariş numarasını yazın."></textarea>
+        </label>
+        <label class="check"><input type="checkbox" id="followEnabled"> <span>Ürün sorup sipariş vermeyen müşteriye bir kez hatırlatma mesajı gönder <span class="meta">(yalnızca gündüz ve mesai içinde, her müşteriye bir kez)</span></span></label>
+        <div id="followFields">
+          <label class="field">Kaç saat sonra? <input type="number" id="followHours" min="1" max="72"></label>
+          <label class="field">Hatırlatma mesajı <textarea id="followMessage" style="min-height:60px"></textarea></label>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>Davranış</h2>
+        <p class="hint">WhatsApp'tan yönetim: kendi numarana ("Kendine mesaj" sohbeti) <b>bot</b> diye başlayan bir mesaj yaz. Örnek: "bot bugünkü siparişler", "bot 1005'i onayla", "bot 1005 kargo takip YK123".</p>
         <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
           <span class="note">Telefonundan bir müşteriye kendin cevap yazarsan bot o sohbette bu süre boyunca susar. 0 = hiç bekleme.</span>
           <input type="number" id="pauseAfterHumanMinutes" min="0" max="1440">
@@ -343,7 +371,27 @@
 
       <div class="card">
         <h2>Yapay zekâ</h2>
-        <p class="hint">Bot, Anthropic'in Claude modelini kullanır. Kullanım ücreti Anthropic hesabından (platform.claude.com) tahsil edilir.</p>
+        <label class="field">Hangi yapay zekâ kullanılsın?
+          <select id="aiProvider">
+            <option value="claude">Claude (Anthropic) — ücretli</option>
+            <option value="gemini">Gemini (Google) — ücretsiz kullanım hakkı var</option>
+          </select>
+        </label>
+        <div id="geminiFields">
+          <p class="hint">Ücretsiz anahtar: aistudio.google.com → "Get API key" → anahtarı kopyalayıp buraya yapıştır. Ücretsiz kullanımın dakikalık ve günlük istek sınırı vardır; sınır dolunca bot bir süre cevap veremez.</p>
+          <label class="field">Gemini API anahtarı
+            <span class="note" id="geminiKeyNote"></span>
+            <input type="password" id="geminiKey" autocomplete="new-password" placeholder="Anahtarı buraya yapıştır">
+          </label>
+          <label class="field">Gemini modeli
+            <span class="note">Emin değilsen olduğu gibi bırak. Anahtarı kaydettikten sonra "Modelleri getir" ile hesabının kullanabildiği modelleri görebilirsin.</span>
+            <select id="geminiModel"></select>
+          </label>
+          <button class="btn ghost" type="button" id="geminiList">Modelleri getir / anahtarı dene</button>
+          <span class="meta" id="geminiListMsg" role="status"></span>
+        </div>
+        <div id="claudeFields">
+        <p class="hint">Kullanım ücreti Anthropic hesabından (platform.claude.com) tahsil edilir.</p>
         <label class="field">Claude API anahtarı
           <span class="note" id="apiKeyNote"></span>
           <input type="password" id="apiKey" autocomplete="new-password" placeholder="sk-ant-…">
@@ -364,11 +412,33 @@
             </select>
           </label>
         </div>
+        </div>
       </div>
 
       <div class="savebar">
         <button class="btn" id="saveBtn">Ayarları kaydet</button>
         <span class="saved hidden" id="savedMsg" role="status">Kaydedildi ✓</span>
+      </div>
+    </section>
+
+    <!-- OGRENDIKLERI -->
+    <section id="tab-bilgi" class="hidden">
+      <h1>Botun öğrendikleri</h1>
+      <p class="sub">Müşteriye kendin cevap yazdığında soru ve cevabın buraya düşer. Onayladıkların bota öğretilir; benzer soruda bot aynı cevabı verir.</p>
+      <div class="card">
+        <h2>Elle ekle</h2>
+        <label class="field">Soru <input type="text" id="learnQ" placeholder="Örn. Kapıda kartla ödeme var mı?"></label>
+        <label class="field">Cevap <textarea id="learnA" style="min-height:70px" placeholder="Örn. Evet, kapıda kredi kartıyla ödeyebilirsiniz."></textarea></label>
+        <button class="btn" id="learnAdd">Ekle</button>
+      </div>
+      <div class="card">
+        <h2>Onay bekleyenler</h2>
+        <p class="hint">Kişiye özel bilgi içerenleri (adres, isim, özel fiyat) onaylama; sil.</p>
+        <div id="learnPending"></div>
+      </div>
+      <div class="card">
+        <h2>Bota öğretilenler</h2>
+        <div id="learnApproved"></div>
       </div>
     </section>
 
@@ -421,6 +491,7 @@ document.querySelectorAll("nav button").forEach((btn) => btn.addEventListener("c
   document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + currentTab));
   if (currentTab === "siparisler") loadOrders();
   if (currentTab === "sohbetler") loadChats();
+  if (currentTab === "bilgi") loadLearned();
 }));
 
 // ---------- Durum ----------
@@ -529,7 +600,7 @@ async function loadChats() {
       el("b", {}, chatTitle(c), c.botOff ? el("span", { className: "tag", textContent: "Bot kapalı" }) : c.pausedUntil ? el("span", { className: "tag", textContent: "Bot bekliyor" }) : null),
       el("span", { className: "when", textContent: shortTime(c.lastTs) }),
       el("span", { className: "last", textContent: (c.lastRole === "assistant" ? "↩ " : "") + (c.lastText || "") }));
-    row.addEventListener("click", () => { openChat = c; chatSignature = ""; renderOpenChat(); });
+    row.addEventListener("click", () => { openChat = c; chatSignature = ""; renderOpenChat(); loadChatCard(c); });
     return row;
   })));
 }
@@ -554,6 +625,52 @@ async function renderOpenChat() {
   }));
   $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
 }
+async function loadChatCard(c) {
+  $("chatNote").value = ""; $("chatOrders").textContent = "";
+  const card = await api(`/api/chats/${encodeURIComponent(c.id)}/card`);
+  if (openChat !== c || card.error) return;
+  $("chatNote").value = card.note;
+  $("chatOrders").textContent = card.orders.length
+    ? "Önceki kayıtlar: " + card.orders.map((o) => `#${o.no} ${STATUS[o.status] || o.status} (${o.items.join(", ")})`).join(" · ")
+    : "Bu müşterinin henüz kaydı yok.";
+}
+$("chatNoteSave").addEventListener("click", async () => {
+  if (!openChat) return;
+  await api(`/api/chats/${encodeURIComponent(openChat.id)}/note`, { note: $("chatNote").value });
+  $("chatNoteSave").textContent = "Kaydedildi ✓";
+  setTimeout(() => { $("chatNoteSave").textContent = "Kaydet"; }, 2000);
+});
+
+// ---------- Botun ogrendikleri ----------
+async function loadLearned() {
+  const items = await api("/api/learned");
+  const pending = items.filter((i) => !i.approved);
+  $("learnBadge").textContent = pending.length;
+  $("learnBadge").classList.toggle("hidden", !pending.length);
+  const row = (i) => {
+    const approve = i.approved ? null : el("button", { className: "btn", type: "button", textContent: "Onayla" });
+    approve?.addEventListener("click", async () => { await api(`/api/learned/${i.id}`, { approved: true }); loadLearned(); });
+    const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { await api(`/api/learned/${i.id}`, undefined, "DELETE"); loadLearned(); });
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" },
+        el("div", {}, el("b", { textContent: "Soru: " }), i.q),
+        el("div", {}, el("b", { textContent: "Cevap: " }), i.a),
+        i.source ? el("div", { className: "meta", textContent: i.source + " · " + new Date(i.ts).toLocaleDateString("tr-TR") }) : null),
+      el("div", { className: "acts" }, approve, del));
+  };
+  const fill = (id, list, empty) => $(id).replaceChildren(...(list.length ? list.map(row) : [el("p", { className: "meta", textContent: empty })]));
+  fill("learnPending", pending, "Bekleyen yok. Bir müşteriye kendin cevap yazdığında burada görünür.");
+  fill("learnApproved", items.filter((i) => i.approved), "Henüz öğretilen bir cevap yok.");
+}
+$("learnAdd").addEventListener("click", async () => {
+  const q = $("learnQ").value.trim(), a = $("learnA").value.trim();
+  if (!q || !a) return (q ? $("learnA") : $("learnQ")).focus();
+  await api("/api/learned", { q, a });
+  $("learnQ").value = ""; $("learnA").value = "";
+  loadLearned();
+});
+
 $("chatBack").addEventListener("click", () => { openChat = null; chatListSignature = ""; loadChats(); });
 $("chatBotOn").addEventListener("change", async (e) => {
   if (!openChat) return;
@@ -576,11 +693,36 @@ $("manualForm").addEventListener("submit", async (e) => {
 // ---------- Ayarlar ----------
 const DAYS = [[1, "Pzt"], [2, "Sal"], [3, "Çar"], [4, "Per"], [5, "Cum"], [6, "Cmt"], [0, "Paz"]];
 $("hoursDays").replaceChildren(...DAYS.map(([value, label]) => el("label", {}, el("input", { type: "checkbox", value: String(value) }), label)));
+function setGeminiModel(id) {
+  const select = $("geminiModel");
+  if (![...select.options].some((o) => o.value === id)) select.add(new Option(id, id));
+  select.value = id;
+}
+$("geminiList").addEventListener("click", async () => {
+  $("geminiListMsg").textContent = "Soruluyor…";
+  // Yeni yapistirilan anahtar once kaydedilir ki "Ayarlari kaydet"e basmadan denenebilsin
+  const typed = $("geminiKey").value.trim();
+  if (typed) {
+    await api("/api/settings", { ai: { geminiKey: typed } });
+    $("geminiKey").value = ""; $("geminiKey").placeholder = "Kayıtlı (değiştirmek için yenisini yapıştır)";
+  }
+  const r = await fetch("/api/gemini-models").then((x) => x.json()).catch(() => ({ error: "Sunucuya ulaşılamadı" }));
+  if (r.error) { $("geminiListMsg").textContent = r.error; return; }
+  const current = $("geminiModel").value;
+  $("geminiModel").replaceChildren(...r.models.map((m) => new Option(m.name ? `${m.name} (${m.id})` : m.id, m.id)));
+  setGeminiModel(current);
+  $("geminiListMsg").textContent = `Anahtar çalışıyor ✓ ${r.models.length} model bulundu.`;
+});
+$("aiProvider").addEventListener("change", () => toggleExtraFields());
 function toggleExtraFields() {
+  $("geminiFields").classList.toggle("hidden", $("aiProvider").value !== "gemini");
+  $("claudeFields").classList.toggle("hidden", $("aiProvider").value === "gemini");
+  $("followFields").classList.toggle("hidden", !$("followEnabled").checked);
   $("voiceFields").classList.toggle("hidden", !$("voiceEnabled").checked);
   $("hoursFields").classList.toggle("hidden", !$("hoursEnabled").checked);
 }
 $("voiceEnabled").addEventListener("change", toggleExtraFields);
+$("followEnabled").addEventListener("change", toggleExtraFields);
 $("hoursEnabled").addEventListener("change", toggleExtraFields);
 $("summaryNow").addEventListener("click", async () => {
   $("summaryNow").disabled = true;
@@ -610,7 +752,12 @@ function fillSettings(s) {
   $("hoursEnabled").checked = s.hours.enabled; $("hoursStart").value = s.hours.start; $("hoursEnd").value = s.hours.end;
   $("hoursMode").value = s.hours.mode; $("hoursMessage").value = s.hours.message;
   document.querySelectorAll("#hoursDays input").forEach((c) => { c.checked = s.hours.days.includes(Number(c.value)); });
+  $("aiProvider").value = s.ai.provider; setGeminiModel(s.ai.geminiModel);
+  $("geminiKey").value = ""; $("geminiKey").placeholder = s.ai.geminiKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "Anahtarı buraya yapıştır";
+  $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time;
+  $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
+  $("followEnabled").checked = s.followUp.enabled; $("followHours").value = s.followUp.hours; $("followMessage").value = s.followUp.message;
   toggleExtraFields();
   $("siteType").value = s.site.type; $("siteUrl").value = s.site.url; $("searchUrl").value = s.site.searchUrl; $("wcKey").value = s.site.wcKey;
   $("wcSecret").value = ""; $("wcSecret").placeholder = s.site.wcSecretSet ? "Kayıtlı (değiştirmek için yaz)" : "cs_…";
@@ -635,7 +782,10 @@ function readSettings() {
       days: [...document.querySelectorAll("#hoursDays input:checked")].map((c) => Number(c.value)),
     },
     dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value },
-    ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value },
+    notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
+    followUp: { enabled: $("followEnabled").checked, hours: Number($("followHours").value), message: $("followMessage").value },
+    ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value,
+      provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value },
   };
 }
 async function save() {
@@ -668,14 +818,18 @@ async function loadOrders() {
   if (!orders.length) return $("orders").replaceChildren(el("div", { className: "card empty", textContent: "Henüz kayıt yok. Bot bir sipariş aldığında burada görünür." }));
   $("orders").replaceChildren(...orders.map((o) => {
     const select = el("select", { ariaLabel: "Durum" }, ...Object.entries(STATUS).map(([v, t]) => el("option", { value: v, textContent: t, selected: o.status === v })));
-    select.addEventListener("change", async () => { await api(`/api/orders/${o.no}/status`, { status: select.value }); refreshStatus(); });
+    const note = el("div", { className: "meta", role: "status" });
+    const told = (r) => { note.textContent = r.notified ? "Müşteriye haber verildi ✓" : ""; };
+    select.addEventListener("change", async () => { told(await api(`/api/orders/${o.no}/status`, { status: select.value })); refreshStatus(); });
+    const paidBtn = el("button", { className: "btn ghost", type: "button", textContent: o.paid ? "Ödendi ✓ (geri al)" : "Ödeme alındı" });
+    paidBtn.addEventListener("click", async () => { told(await api(`/api/orders/${o.no}/paid`, { paid: !o.paid })); loadOrders(); });
     const del = el("button", { className: "btn danger", textContent: "Sil" });
     del.addEventListener("click", async () => { if (confirm(`#${o.no} numaralı kayıt silinsin mi?`)) { await api(`/api/orders/${o.no}`, undefined, "DELETE"); loadOrders(); refreshStatus(); } });
     const line = (label, value) => value ? el("div", {}, el("b", { textContent: label + ": " }), value) : null;
     const track = el("input", { type: "text", value: o.tracking || "", placeholder: "Kargo takip no / teslimat notu", ariaLabel: "Kargo takip bilgisi" });
     const trackBtn = el("button", { className: "btn ghost", type: "button", textContent: "Kaydet" });
     trackBtn.addEventListener("click", async () => {
-      await api(`/api/orders/${o.no}/tracking`, { tracking: track.value });
+      told(await api(`/api/orders/${o.no}/tracking`, { tracking: track.value }));
       trackBtn.textContent = "Kaydedildi ✓";
       setTimeout(() => { trackBtn.textContent = "Kaydet"; }, 2000);
     });
@@ -687,8 +841,10 @@ async function loadOrders() {
         line("Müşteri", o.customerName), line("Telefon", o.phone || o.whatsapp), line("Adres", o.address),
         line("Toplam", o.total), line("Ödeme", o.payment), line("Not", o.note),
         line("Sitedeki sipariş no", o.siteOrderNumber), line("Site hatası", o.siteError),
+        o.paymentReported && !o.paid ? line("Ödeme", "müşteri ödeme bildirdi" + (o.paymentNote ? " — " + o.paymentNote : "") + " (kontrol et)") : null,
+        o.paid ? line("Ödeme durumu", "ödendi") : null,
         el("div", { className: "track" }, track, trackBtn)),
-      el("div", { className: "actions" }, select, del));
+      el("div", { className: "actions" }, select, paidBtn, del, note));
   }));
 }
 
