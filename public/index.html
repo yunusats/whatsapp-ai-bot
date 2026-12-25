@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d2a24">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
 <title>WhatsApp AI Bot — Yönetim Paneli</title>
 <style>
   :root {
@@ -114,6 +117,7 @@
       <label class="switch"><input type="checkbox" id="botEnabled"> Bot açık</label>
       <p>Kapalıyken gelen mesajlara cevap verilmez.</p>
       <p class="version" id="versionText"></p>
+      <button class="btn ghost hidden" id="panelLogout" style="margin-top:10px;padding:5px 12px;color:#c9d6ce;border-color:#56655d">Panelden çık</button>
     </div>
   </aside>
 
@@ -294,6 +298,7 @@ const api = async (url, body, method) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
+  if (res.status === 401) { location.replace("/login.html"); throw new Error("Giriş gerekli"); }
   return res.json();
 };
 const el = (tag, props = {}, ...children) => {
@@ -341,11 +346,14 @@ $("updateBtn").addEventListener("click", async () => {
   try { renderUpdate((await api("/api/update", {})).update); } catch { /* yeniden baslarken baglanti kopabilir */ }
 });
 
+$("panelLogout").addEventListener("click", async () => { await api("/api/panel-logout", {}); location.replace("/login.html"); });
+
 let lastNewOrders = -1;
 async function refreshStatus() {
   let st;
   try { st = await api("/api/status"); } catch { $("connPill").textContent = "Program kapalı"; $("connPill").classList.remove("ok"); return; }
   renderUpdate(st.update);
+  $("panelLogout").classList.toggle("hidden", !st.authEnabled);
   const [label, text, ok] = CONN[st.connection] || CONN.baslatiliyor;
   $("connPill").textContent = label;
   $("connPill").classList.toggle("ok", ok);

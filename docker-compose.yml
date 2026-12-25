@@ -1,0 +1,29 @@
+# Sunucuda calistirma: docker compose up -d --build
+# Once .env.example dosyasini .env olarak kopyalayip DOMAIN ve PANEL_PASSWORD degerlerini doldur.
+services:
+  bot:
+    build: .
+    restart: unless-stopped # guncelleme sonrasi (cikis kodu 75) otomatik yeniden baslar
+    environment:
+      PANEL_PASSWORD: ${PANEL_PASSWORD:?PANEL_PASSWORD .env dosyasinda tanimli olmali}
+      TZ: ${TZ:-Europe/Istanbul}
+    volumes:
+      - bot-data:/data
+
+  caddy: # otomatik HTTPS sertifikasi alir ve paneli disariya acar
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN .env dosyasinda tanimli olmali}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  bot-data:
+  caddy-data:
+  caddy-config:

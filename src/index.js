@@ -16,6 +16,7 @@ import { searchProducts } from "./products.js";
 import { generateReply } from "./ai.js";
 import { startWhatsApp, stopWhatsApp, logoutWhatsApp, getStatus, log, sendToOwner, formatOrder } from "./whatsapp.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
+import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
 
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -36,13 +37,17 @@ const ORDER_STATUSES = ["yeni", "onaylandi", "tamamlandi", "iptal"];
 
 const app = express();
 
-// Panel yalnizca yerel adresten kullanilir (DNS rebinding'e karsi Host kontrolu).
-app.use((req, res, next) => {
-  const host = (req.headers.host || "").split(":")[0];
-  if (host !== "localhost" && host !== "127.0.0.1") return res.status(403).send("Forbidden");
-  next();
-});
+// Yerel modda panel yalnizca bu bilgisayardan kullanilir (DNS rebinding'e karsi Host kontrolu).
+// Sunucu modunda (PANEL_HOST disariya acik) erisim sifreli girisle korunur.
+if (isLocalOnly) {
+  app.use((req, res, next) => {
+    const host = (req.headers.host || "").split(":")[0];
+    if (host !== "localhost" && host !== "127.0.0.1") return res.status(403).send("Forbidden");
+    next();
+  });
+}
 app.use(express.json({ limit: "200kb" }));
+installAuth(app);
 app.use(express.static(path.join(here, "..", "public")));
 
 // Guncelleme bekleniyorken panel kilitlidir: yalnizca durum ve guncelleme uclari calisir.
@@ -75,6 +80,7 @@ app.get("/api/status", (req, res) => {
     botEnabled: s.botEnabled,
     newOrders: getOrders().filter((o) => o.status === "yeni").length,
     update: getUpdateState(),
+    authEnabled,
   });
 });
 
@@ -179,9 +185,9 @@ app.post("/api/logout", async (req, res) => {
 });
 
 // Port doluysa bot zaten calisiyordur: ikinci bir WhatsApp baglantisi acma.
-const server = app.listen(PORT, "127.0.0.1");
+const server = app.listen(PORT, PANEL_HOST);
 server.on("listening", async () => {
-  log(`Yönetim paneli: http://localhost:${PORT} (sürüm ${getUpdateState().version})`);
+  log(`Yönetim paneli: http://${isLocalOnly ? "localhost" : PANEL_HOST}:${PORT} (sürüm ${getUpdateState().version})`);
   if (await enforceUpdate()) return; // guncelleme kurulana kadar bot baslamaz
   startWhatsApp().catch((err) => log(`WhatsApp başlatılamadı: ${err.message}`, "error"));
   setInterval(() => enforceUpdate().catch(() => {}), UPDATE_CHECK_INTERVAL_MS).unref();

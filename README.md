@@ -23,3 +23,18 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - `src/presets.js` — iş türü şablonları
 - `src/index.js`, `public/index.html` — yönetim paneli
 - `data/` — ayarlar, siparişler, sohbet geçmişi ve WhatsApp oturumu (bu klasörü paylaşma)
+
+## Sunucuda 7/24 çalıştırma (Android'den yönetim)
+
+Docker kurulu bir Linux sunucuda:
+
+1. Depoyu indir: `git clone https://github.com/yunusats/whatsapp-ai-bot.git && cd whatsapp-ai-bot`
+2. `.env.example` dosyasını `.env` olarak kopyala; `DOMAIN` ve `PANEL_PASSWORD` değerlerini doldur.
+3. `docker compose up -d --build`
+4. Telefonda Chrome ile `https://ALAN-ADIN` adresini aç, şifreyle gir; menüden **Ana ekrana ekle** ile uygulama gibi kullan.
+
+Sunucu modunda panel şifreyle korunur ve HTTPS üzerinden açılır. Veriler `bot-data` biriminde saklanır.
+
+## Zorunlu güncelleme
+
+Bot açılışta ve saatte bir GitHub'daki `package.json` sürümüne bakar. Sürüm daha yeniyse bot durur, yeni dosyaları indirip kurar ve yeniden başlar. Yeni sürüm yayınlamak için `package.json` içindeki `version` değerini artırıp `main` dalına gönder. Bağımlılık (dependencies) değişen sürümler otomatik kurulamaz: masaüstünde yeni uygulamayı indir, sunucuda `git pull && docker compose up -d --build` çalıştır.

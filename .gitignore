@@ -3,3 +3,4 @@ data/
 dist/
 .claude/
 electron/app-config.json
+.env
