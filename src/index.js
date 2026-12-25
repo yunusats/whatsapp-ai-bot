@@ -3,18 +3,34 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import {
+  MEDIA_DIR,
   getSettings,
   saveSettings,
   getOrders,
-  setOrderStatus,
+  updateOrder,
   deleteOrder,
+  getHistory,
   appendHistory,
   clearHistory,
 } from "./store.js";
 import { PRESETS } from "./presets.js";
 import { searchProducts } from "./products.js";
 import { generateReply } from "./ai.js";
-import { startWhatsApp, stopWhatsApp, logoutWhatsApp, getStatus, log, sendToOwner, formatOrder } from "./whatsapp.js";
+import {
+  startWhatsApp,
+  stopWhatsApp,
+  logoutWhatsApp,
+  getStatus,
+  log,
+  sendToOwner,
+  formatOrder,
+  requestPairing,
+  listChats,
+  setChatBot,
+  sendManual,
+  startDailySummary,
+} from "./whatsapp.js";
+import { ordersToCsv, buildDailySummary, isWithinHours, VOICE_PROVIDERS } from "./extras.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
 import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
 
@@ -70,6 +86,8 @@ function publicSettings() {
   s.ai.apiKey = "";
   s.site.wcSecretSet = Boolean(s.site.wcSecret);
   s.site.wcSecret = "";
+  s.voice.apiKeySet = Boolean(s.voice.apiKey);
+  s.voice.apiKey = "";
   return s;
 }
 
@@ -81,6 +99,7 @@ app.get("/api/status", (req, res) => {
     newOrders: getOrders().filter((o) => o.status === "yeni").length,
     update: getUpdateState(),
     authEnabled,
+    withinHours: isWithinHours(),
   });
 });
 
@@ -93,7 +112,7 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers"]) {
@@ -111,7 +130,37 @@ app.post("/api/settings", (req, res) => {
     }
     // Bos birakilan gizli alanlar mevcut degeri korur
     if (typeof body.site.wcSecret === "string" && body.site.wcSecret.trim()) site.wcSecret = body.site.wcSecret.trim();
+    if (typeof body.site.createOrders === "boolean") site.createOrders = body.site.createOrders;
     patch.site = site;
+  }
+  const isTime = (v) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  if (body.hours && typeof body.hours === "object") {
+    const hours = {};
+    if (typeof body.hours.enabled === "boolean") hours.enabled = body.hours.enabled;
+    if (isTime(body.hours.start)) hours.start = body.hours.start;
+    if (isTime(body.hours.end)) hours.end = body.hours.end;
+    if (Array.isArray(body.hours.days)) {
+      hours.days = [...new Set(body.hours.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
+    }
+    if (["note", "message"].includes(body.hours.mode)) hours.mode = body.hours.mode;
+    if (typeof body.hours.message === "string" && body.hours.message.trim()) {
+      hours.message = body.hours.message.trim().slice(0, 1000);
+    }
+    patch.hours = hours;
+  }
+  if (body.dailySummary && typeof body.dailySummary === "object") {
+    const summary = {};
+    if (typeof body.dailySummary.enabled === "boolean") summary.enabled = body.dailySummary.enabled;
+    if (isTime(body.dailySummary.time)) summary.time = body.dailySummary.time;
+    patch.dailySummary = summary;
+  }
+  if (body.voice && typeof body.voice === "object") {
+    const voice = {};
+    if (typeof body.voice.enabled === "boolean") voice.enabled = body.voice.enabled;
+    if (VOICE_PROVIDERS[body.voice.provider]) voice.provider = body.voice.provider;
+    if (typeof body.voice.apiKey === "string" && body.voice.apiKey.trim()) voice.apiKey = body.voice.apiKey.trim();
+    if (body.voice.clearApiKey === true) voice.apiKey = "";
+    patch.voice = voice;
   }
   if (body.ai && typeof body.ai === "object") {
     const ai = {};
@@ -128,10 +177,25 @@ app.post("/api/settings", (req, res) => {
 
 app.get("/api/orders", (req, res) => res.json(getOrders()));
 
+// Excel'de acilan siparis listesi
+app.get("/api/orders.csv", (req, res) => {
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="siparisler-${stamp}.csv"`);
+  res.send(ordersToCsv(getOrders()));
+});
+
+// Kargo takip bilgisi: musteri siparisini sordugunda bot bunu soyler.
+app.post("/api/orders/:no/tracking", (req, res) => {
+  const order = updateOrder(Number(req.params.no), { tracking: String(req.body?.tracking || "").trim().slice(0, 300) });
+  if (!order) return res.status(404).json({ error: "Kayıt bulunamadı" });
+  res.json(order);
+});
+
 app.post("/api/orders/:no/status", (req, res) => {
   const status = req.body?.status;
   if (!ORDER_STATUSES.includes(status)) return res.status(400).json({ error: "Geçersiz durum" });
-  const order = setOrderStatus(Number(req.params.no), status);
+  const order = updateOrder(Number(req.params.no), { status });
   if (!order) return res.status(404).json({ error: "Kayıt bulunamadı" });
   res.json(order);
 });
@@ -174,9 +238,58 @@ app.post("/api/test-chat", async (req, res) => {
     onHandoff: async ({ reason }) => {
       events.push(`Yetkiliye aktarıldı: ${reason}`);
     },
+    onSendImage: async ({ url, caption }) => {
+      events.push(`Ürün görseli gönderildi: ${url}${caption ? ` — ${caption}` : ""}`);
+    },
+    onNotice: (text) => events.push(text),
   });
   if (result.text) appendHistory(TEST_CHAT, "assistant", result.text);
   res.json({ ...result, events });
+});
+
+// QR yerine telefon numarasiyla baglama (bot ile WhatsApp ayni telefondaysa QR okutulamaz).
+app.post("/api/pair", async (req, res) => {
+  try {
+    res.json({ code: await requestPairing(req.body?.number) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ---------- Sohbetler ----------
+app.get("/api/chats", (req, res) => res.json(listChats()));
+
+app.get("/api/chats/:id/messages", (req, res) => res.json(getHistory(req.params.id)));
+
+app.post("/api/chats/:id/bot", (req, res) => {
+  const chat = setChatBot(req.params.id, req.body?.on === true);
+  if (!chat) return res.status(404).json({ error: "Sohbet bulunamadı" });
+  res.json(chat);
+});
+
+app.post("/api/chats/:id/send", async (req, res) => {
+  const text = String(req.body?.text || "").trim().slice(0, 4000);
+  if (!text) return res.status(400).json({ error: "Mesaj gerekli" });
+  try {
+    await sendManual(req.params.id, text);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Musterilerin gonderdigi fotograflar (yalnizca dosya adi kabul edilir)
+app.get("/api/media/:name", (req, res) => {
+  const name = path.basename(req.params.name);
+  if (!/^[\w-]+\.(jpeg|jpg|png|webp|gif)$/.test(name)) return res.status(400).end();
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(name, { root: MEDIA_DIR }, (err) => err && !res.headersSent && res.status(404).end());
+});
+
+// Gunluk ozeti hemen gonder (deneme)
+app.post("/api/summary-now", async (req, res) => {
+  const text = buildDailySummary();
+  res.json({ text, sent: await sendToOwner(text) });
 });
 
 app.post("/api/logout", async (req, res) => {
@@ -190,6 +303,7 @@ server.on("listening", async () => {
   log(`Yönetim paneli: http://${isLocalOnly ? "localhost" : PANEL_HOST}:${PORT} (sürüm ${getUpdateState().version})`);
   if (await enforceUpdate()) return; // guncelleme kurulana kadar bot baslamaz
   startWhatsApp().catch((err) => log(`WhatsApp başlatılamadı: ${err.message}`, "error"));
+  startDailySummary();
   setInterval(() => enforceUpdate().catch(() => {}), UPDATE_CHECK_INTERVAL_MS).unref();
 });
 server.on("error", (err) => {

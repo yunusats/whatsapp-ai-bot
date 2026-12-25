@@ -23,8 +23,26 @@ async function httpGet(url, headers = {}) {
   return res;
 }
 
+// Arama sonuclarinda gorulen urun gorselleri: bot yalnizca bunlari (veya kendi sitesindekileri) gonderebilir.
+const knownImages = new Set();
+function rememberImage(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return undefined;
+  knownImages.add(url);
+  if (knownImages.size > 3000) knownImages.delete(knownImages.values().next().value);
+  return url;
+}
+
 const stripHtml = (html) =>
   cheerio.load(`<div>${html || ""}</div>`)("div").text().replace(/\s+/g, " ").trim();
+
+function absoluteUrl(url, base) {
+  if (!url || typeof url !== "string") return undefined;
+  try {
+    return new URL(url.startsWith("//") ? "https:" + url : url, base).href;
+  } catch {
+    return undefined;
+  }
+}
 
 const cut = (text, max) => (text.length > max ? text.slice(0, max) + "…" : text);
 
@@ -40,6 +58,7 @@ async function searchWooCommerce(base, query) {
     });
     const items = await res.json();
     return items.map((p) => ({
+      urun_id: p.id,
       ad: p.name,
       fiyat: p.price || null,
       normal_fiyat: p.on_sale ? p.regular_price : undefined,
@@ -49,6 +68,7 @@ async function searchWooCommerce(base, query) {
       secenekler: (p.attributes || []).map((a) => `${a.name}: ${(a.options || []).join(", ")}`),
       aciklama: cut(stripHtml(p.short_description), 300) || undefined,
       link: p.permalink,
+      gorsel: rememberImage(p.images?.[0]?.src),
     }));
   }
 
@@ -60,6 +80,7 @@ async function searchWooCommerce(base, query) {
     const div = 10 ** (pr.currency_minor_unit ?? 2);
     const money = (v) => (v ? `${(Number(v) / div).toFixed(pr.currency_minor_unit ?? 2)} ${pr.currency_code || ""}`.trim() : null);
     return {
+      urun_id: p.id,
       ad: p.name,
       fiyat: money(pr.price),
       normal_fiyat: p.on_sale ? money(pr.regular_price) : undefined,
@@ -68,6 +89,7 @@ async function searchWooCommerce(base, query) {
       secenekler: (p.attributes || []).map((a) => `${a.name}: ${(a.terms || []).map((t) => t.name).join(", ")}`),
       aciklama: cut(stripHtml(p.short_description), 300) || undefined,
       link: p.permalink,
+      gorsel: rememberImage(p.images?.[0]?.src),
     };
   });
 }
@@ -102,6 +124,7 @@ async function searchShopify(base, query) {
         stokta: p.available,
         varyantlar: i < 4 && p.handle ? await shopifyVariants(base, p.handle) : undefined,
         link: p.url ? new URL(p.url, base).href.split("?")[0] : undefined,
+        gorsel: rememberImage(absoluteUrl(p.featured_image?.url || p.image, base)),
       })),
     );
   } catch {
@@ -121,6 +144,7 @@ async function searchShopify(base, query) {
         stokta: (p.variants || []).some((v) => v.available),
         varyantlar: (p.variants || []).slice(0, 20).map((v) => ({ secenek: v.title, fiyat: v.price, stokta: v.available })),
         link: `${base}/products/${p.handle}`,
+        gorsel: rememberImage(p.images?.[0]?.src),
       }));
   }
 }
@@ -141,6 +165,9 @@ function jsonLdProducts($) {
         stokta: offer.availability ? /InStock|LimitedAvailability|PreOrder/i.test(offer.availability) : undefined,
         aciklama: node.description ? cut(stripHtml(String(node.description)), 300) : undefined,
         link: node.url || offer.url,
+        gorsel: rememberImage([].concat(node.image || [])
+          .map((img) => (typeof img === "string" ? img : img?.url))
+          .find(Boolean)),
       });
     }
     if (node["@graph"]) visit(node["@graph"]);
@@ -161,6 +188,7 @@ function extractPage(html, pageUrl, textLimit = 5000) {
   const $ = cheerio.load(html);
   const products = jsonLdProducts($);
   const title = $("title").first().text().trim();
+  const ogImage = rememberImage(absoluteUrl($('meta[property="og:image"]').attr("content"), pageUrl));
   $("script, style, noscript, svg, iframe, header, footer, nav, form, template").remove();
   const root = $("main").length ? $("main").first() : $("body");
   const host = new URL(pageUrl).host;
@@ -180,7 +208,14 @@ function extractPage(html, pageUrl, textLimit = 5000) {
     links.push({ metin: cut(text, 90), link: href.origin + href.pathname });
   });
   const text = cut(root.text().replace(/\s+/g, " ").trim(), textLimit);
-  return { sayfa: pageUrl, baslik: title, urunler: products.length ? products.slice(0, 12) : undefined, metin: text, linkler: links };
+  return {
+    sayfa: pageUrl,
+    baslik: title,
+    sayfa_gorseli: ogImage,
+    urunler: products.length ? products.slice(0, 12) : undefined,
+    metin: text,
+    linkler: links,
+  };
 }
 
 async function searchGeneric(base, query) {
@@ -234,4 +269,102 @@ export async function readPage(url) {
   }
   const res = await httpGet(target.href);
   return JSON.stringify(extractPage(await res.text(), res.url || target.href, 6000));
+}
+
+// ---------- Urun gorseli indirme (WhatsApp'tan gondermek icin) ----------
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export async function fetchProductImage(url) {
+  const base = siteBase();
+  let target;
+  try {
+    target = new URL(url, base || undefined);
+  } catch {
+    throw new Error("Geçersiz görsel adresi");
+  }
+  const sameSite = base && target.host.replace(/^www\./, "") === new URL(base).host.replace(/^www\./, "");
+  if (!sameSite && !knownImages.has(target.href) && !knownImages.has(url)) {
+    throw new Error("Yalnızca ürün aramasında dönen görseller gönderilebilir");
+  }
+  const res = await httpGet(target.href, { Accept: "image/jpeg, image/png;q=0.9, */*;q=0.1" });
+  const mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (mime !== "image/jpeg" && mime !== "image/png") {
+    throw new Error(`Bu görsel biçimi (${mime || "bilinmiyor"}) WhatsApp'tan gönderilemiyor; bunun yerine ürün linkini paylaş`);
+  }
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > MAX_IMAGE_BYTES) throw new Error("Görsel çok büyük; ürün linkini paylaş");
+  return { data, mime, url: target.href };
+}
+
+// ---------- WooCommerce siparis islemleri (API anahtari gerekir) ----------
+function wooAuth() {
+  const { type, wcKey, wcSecret } = getSettings().site;
+  const base = siteBase();
+  if (type !== "woocommerce" || !base || !wcKey || !wcSecret) return null;
+  return { base, headers: { Authorization: `Basic ${Buffer.from(`${wcKey}:${wcSecret}`).toString("base64")}` } };
+}
+
+export const canUseSiteOrders = () => Boolean(wooAuth());
+
+/** Bot'un aldigi siparisi WooCommerce'te de olusturur. Doner: { id, number } */
+export async function createSiteOrder(order) {
+  const woo = wooAuth();
+  if (!woo) throw new Error("WooCommerce API anahtarı ayarlı değil");
+  const withId = order.items.filter((i) => i.productId);
+  const withoutId = order.items.filter((i) => !i.productId);
+  const [firstName, ...rest] = String(order.customerName || "").trim().split(/\s+/);
+  const address = { first_name: firstName || "", last_name: rest.join(" "), address_1: order.address || "", phone: order.phone || "" };
+  const notes = [
+    `WhatsApp botu kaydı #${order.no}`,
+    order.note,
+    withoutId.length ? `Listede olmayan kalemler: ${withoutId.map((i) => `${i.qty} x ${i.name}`).join(", ")}` : "",
+  ].filter(Boolean);
+  const res = await fetch(`${woo.base}/wp-json/wc/v3/orders`, {
+    method: "POST",
+    headers: { ...woo.headers, "Content-Type": "application/json", "User-Agent": UA },
+    body: JSON.stringify({
+      status: "on-hold",
+      set_paid: false,
+      payment_method_title: order.payment || "WhatsApp siparişi",
+      billing: address,
+      shipping: { first_name: address.first_name, last_name: address.last_name, address_1: address.address_1 },
+      line_items: withId.map((i) => ({
+        product_id: i.productId,
+        ...(i.variationId ? { variation_id: i.variationId } : {}),
+        quantity: i.qty,
+      })),
+      customer_note: notes.join(" | "),
+    }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`WooCommerce siparişi oluşturulamadı (HTTP ${res.status})`);
+  const created = await res.json();
+  return { id: created.id, number: String(created.number ?? created.id) };
+}
+
+/** WooCommerce'teki bir siparisin durumunu okur (dogrulama icin telefon bilgisiyle birlikte). */
+export async function getSiteOrder(id) {
+  const woo = wooAuth();
+  if (!woo) return null;
+  const res = await fetch(`${woo.base}/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, {
+    headers: { ...woo.headers, "User-Agent": UA },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const o = await res.json();
+  const tracking = (o.meta_data || [])
+    .filter((m) => /track|takip|kargo/i.test(String(m.key)) && typeof m.value === "string" && m.value)
+    .map((m) => m.value)
+    .join(", ");
+  return {
+    id: o.id,
+    number: String(o.number ?? o.id),
+    status: o.status,
+    total: `${o.total} ${o.currency || ""}`.trim(),
+    createdAt: o.date_created,
+    phone: o.billing?.phone || "",
+    items: (o.line_items || []).map((i) => `${i.quantity} x ${i.name}`),
+    tracking,
+  };
 }

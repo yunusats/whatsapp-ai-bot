@@ -11,6 +11,18 @@ Gelen WhatsApp mesajlarına Claude ile cevap verir, sorulan ürünleri web sites
 
 Bot, bu pencere açık olduğu sürece çalışır.
 
+## Özellikler
+
+- **Fotoğraf anlama**: müşterinin gönderdiği ürün fotoğrafını/dekontu görür.
+- **Ürün görseli gönderme**: sorulan ürünün fotoğrafını WhatsApp'tan yollar.
+- **Sitede sipariş** (WooCommerce, yazma yetkili API anahtarıyla): alınan sipariş sitede de açılır.
+- **Sipariş sorgulama**: müşteri "siparişim nerede" dediğinde durumunu ve panelde girilen kargo takip bilgisini söyler (yalnızca kendi numarasına ait kayıtlar).
+- **Sohbetler sekmesi**: tüm yazışmalar, sohbet bazında botu kapatma, panelden müşteriye yazma.
+- **Çalışma saatleri**: mesai dışında not düşer ya da sabit mesaj gönderir.
+- **Excel'e aktarma** ve **günlük özet** (WhatsApp'tan sahibine).
+- **Sesli mesaj**: Groq/OpenAI Whisper anahtarı girilirse yazıya çevrilip cevaplanır.
+- **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
+
 ## Claude kimlik bilgisi
 
 `ant auth login` (ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) ya da paneldeki "Claude API anahtarı" alanı / `ANTHROPIC_API_KEY` ortam değişkeni.
@@ -20,7 +32,9 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - `src/whatsapp.js` — WhatsApp bağlantısı (QR), mesaj akışı, sahibine bildirim
 - `src/ai.js` — Claude çağrısı ve araçlar (ürün arama, kayıt oluşturma, yetkiliye aktarma)
 - `src/products.js` — WooCommerce / Shopify / genel site okuma
+- `src/extras.js` — çalışma saatleri, sesli mesaj, günlük özet, Excel (CSV)
 - `src/presets.js` — iş türü şablonları
+- `android/` — panel için Android uygulaması (APK: Releases → "Android uygulaması")
 - `src/index.js`, `public/index.html` — yönetim paneli
 - `data/` — ayarlar, siparişler, sohbet geçmişi ve WhatsApp oturumu (bu klasörü paylaşma)
 
@@ -31,7 +45,7 @@ Docker kurulu bir Linux sunucuda:
 1. Depoyu indir: `git clone https://github.com/yunusats/whatsapp-ai-bot.git && cd whatsapp-ai-bot`
 2. `.env.example` dosyasını `.env` olarak kopyala; `DOMAIN` ve `PANEL_PASSWORD` değerlerini doldur.
 3. `docker compose up -d --build`
-4. Telefonda Chrome ile `https://ALAN-ADIN` adresini aç, şifreyle gir; menüden **Ana ekrana ekle** ile uygulama gibi kullan.
+4. Telefona [Android uygulamasını](https://github.com/yunusats/whatsapp-ai-bot/releases/tag/android) kur ve ilk açılışta sunucu adresini yaz; ya da Chrome ile `https://ALAN-ADIN` adresini açıp **Ana ekrana ekle**.
 
 Sunucu modunda panel şifreyle korunur ve HTTPS üzerinden açılır. Veriler `bot-data` biriminde saklanır.
 

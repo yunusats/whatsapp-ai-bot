@@ -38,18 +38,18 @@
   .card .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 16px; }
   label.field { display: block; margin-bottom: 14px; font-weight: 600; font-size: 14px; }
   label.field span.note { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  input[type=text], input[type=password], input[type=number], select, textarea {
+  input[type=text], input[type=password], input[type=number], input[type=time], select, textarea {
     width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #cfc9ba; border-radius: 8px; background: #fff; font: inherit; color: var(--ink);
   }
   textarea { min-height: 120px; resize: vertical; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .check { display: flex; gap: 9px; align-items: flex-start; margin-bottom: 12px; font-size: 14px; }
   .check input { margin-top: 4px; accent-color: var(--accent); }
-  button.btn { font: inherit; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 9px 18px; border-radius: 8px; cursor: pointer; }
-  button.btn:hover { filter: brightness(1.08); }
-  button.btn.ghost { background: transparent; color: var(--accent); }
-  button.btn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
-  button.btn:disabled { opacity: .55; cursor: default; }
+  .btn { font: inherit; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 9px 18px; border-radius: 8px; cursor: pointer; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .btn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+  .btn:disabled { opacity: .55; cursor: default; }
   .types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
   .types label { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; cursor: pointer; display: flex; gap: 9px; align-items: center; background: #fff; font-size: 14px; }
   .types label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
@@ -89,6 +89,27 @@
   .overlay .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .overlay a.btn { text-decoration: none; }
   .version { font-size: 12px; margin: 6px 0 0; }
+  a.btn { text-decoration: none; display: inline-block; }
+  .paircode { font: 700 30px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; margin: 14px 0 8px; }
+  .errtext { color: var(--danger); font-size: 13.5px; margin: 8px 0 0; }
+  .days { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+  .days label { border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; background: #fff; cursor: pointer; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .days label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .days input { accent-color: var(--accent); }
+  .chatlist { padding: 0; overflow: hidden; }
+  .chatrow { all: unset; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; box-sizing: border-box; padding: 13px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .chatrow:last-child { border-bottom: 0; }
+  .chatrow:hover { background: #f6f2e8; }
+  .chatrow .last { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chatrow .when { color: var(--muted); font-size: 12.5px; text-align: right; }
+  .chathead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .chathead .who { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .msg img { display: block; max-width: 220px; max-height: 260px; border-radius: 8px; margin-bottom: 6px; }
+  .msg small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+  .toolbar { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 14px; }
+  .track { display: flex; gap: 8px; margin-top: 10px; }
+  .track input { margin: 0; }
   .hidden { display: none !important; }
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
@@ -109,6 +130,7 @@
     <div class="brand">WhatsApp AI Bot<small>Yönetim paneli</small></div>
     <nav>
       <button data-tab="durum" class="active">Durum</button>
+      <button data-tab="sohbetler">Sohbetler</button>
       <button data-tab="ayarlar">Ayarlar</button>
       <button data-tab="siparisler">Siparişler <span class="badge hidden" id="orderBadge"></span></button>
       <button data-tab="test">Test sohbeti</button>
@@ -148,11 +170,48 @@
             <li>Bu QR kodu okut</li>
           </ol>
         </div>
+        <div class="hidden" id="pairBox">
+          <p class="hint" style="margin:18px 0 8px"><b>QR okutamıyor musun?</b> Paneli WhatsApp'ın kurulu olduğu telefondan açtıysan numaranla bağla:</p>
+          <div class="send">
+            <input type="text" id="pairNumber" placeholder="905xxxxxxxxx" inputmode="tel" aria-label="WhatsApp numaran (ülke koduyla)">
+            <button class="btn ghost" id="pairBtn">Kod al</button>
+          </div>
+          <div class="hidden" id="pairResult">
+            <p class="paircode" id="pairCode"></p>
+            <ol>
+              <li>WhatsApp'ta <b>Ayarlar → Bağlı cihazlar → Cihaz bağla</b></li>
+              <li><b>"Bunun yerine telefon numarasıyla bağla"</b> seçeneğine dokun</li>
+              <li>Yukarıdaki kodu yaz</li>
+            </ol>
+          </div>
+          <p class="errtext" id="pairError" role="alert"></p>
+        </div>
         <button class="btn danger hidden" id="logoutBtn">Oturumu kapat / numara değiştir</button>
       </div>
       <div class="card">
         <h2>Son hareketler</h2>
         <ul class="log" id="logList"></ul>
+      </div>
+    </section>
+
+    <!-- SOHBETLER -->
+    <section id="tab-sohbetler" class="hidden">
+      <h1>Sohbetler</h1>
+      <p class="sub">Botun müşterilerle yazışmaları. Bir sohbette botu kapatıp kendin devralabilirsin.</p>
+      <div id="chatList"></div>
+      <div class="card hidden" id="chatDetail">
+        <div class="chathead">
+          <button class="btn ghost" id="chatBack">← Geri</button>
+          <div class="who"><b id="chatName"></b><span class="meta" id="chatPhone"></span></div>
+          <label class="check" style="margin:0"><input type="checkbox" id="chatBotOn"> Bot bu sohbette açık</label>
+        </div>
+        <div class="chat" id="chatMessages" aria-live="polite"></div>
+        <form class="send" id="manualForm">
+          <input type="text" id="manualInput" placeholder="Müşteriye kendin yaz…" autocomplete="off" aria-label="Müşteriye mesaj">
+          <button class="btn" id="manualSend">Gönder</button>
+        </form>
+        <p class="errtext" id="manualError" role="alert"></p>
+        <p class="hint" style="margin:10px 0 0">Buradan yazdığında bot bu sohbette bir süre susar (Ayarlar → Davranış). Geçmişte yalnızca son mesajlar tutulur.</p>
       </div>
     </section>
 
@@ -200,6 +259,7 @@
             <label class="field">Consumer key <input type="text" id="wcKey" placeholder="ck_…" autocomplete="off"></label>
             <label class="field">Consumer secret <input type="password" id="wcSecret" autocomplete="new-password"></label>
           </div>
+          <label class="check"><input type="checkbox" id="createOrders"> <span>Botun aldığı siparişi sitede de oluştur <span class="meta">(API anahtarı "Okuma/Yazma" yetkili olmalı; sipariş "beklemede" olarak açılır)</span></span></label>
         </div>
         <div id="genericFields" class="hidden">
           <label class="field">Arama adresi şablonu (isteğe bağlı)
@@ -212,6 +272,46 @@
           <button class="btn ghost" id="testProductBtn">Dene</button>
         </div>
         <pre id="testResult" class="hidden"></pre>
+        <label class="check" style="margin:14px 0 0"><input type="checkbox" id="sendImages"> Müşteri ürün sorduğunda ürünün fotoğrafını da gönder</label>
+      </div>
+
+      <div class="card">
+        <h2>Fotoğraf ve sesli mesaj</h2>
+        <label class="check"><input type="checkbox" id="vision"> Müşterinin gönderdiği fotoğrafları anla (ürün fotoğrafı, dekont vb.)</label>
+        <label class="check"><input type="checkbox" id="voiceEnabled"> <span>Sesli mesajları yazıya çevirip cevapla <span class="meta">(ayrı bir ses servisi anahtarı gerekir; kapalıysa bot müşteriden yazmasını ister)</span></span></label>
+        <div class="row" id="voiceFields">
+          <label class="field">Ses servisi
+            <select id="voiceProvider">
+              <option value="groq">Groq — ücretsiz kotası var (console.groq.com)</option>
+              <option value="openai">OpenAI (platform.openai.com)</option>
+            </select>
+          </label>
+          <label class="field">Ses servisi API anahtarı
+            <input type="password" id="voiceKey" autocomplete="new-password">
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Çalışma saatleri</h2>
+        <p class="hint">Mesai dışında gelen mesajlara botun nasıl davranacağını belirler.</p>
+        <label class="check"><input type="checkbox" id="hoursEnabled"> Çalışma saatlerini kullan</label>
+        <div id="hoursFields">
+          <div class="row">
+            <label class="field">Açılış <input type="time" id="hoursStart"></label>
+            <label class="field">Kapanış <input type="time" id="hoursEnd"></label>
+          </div>
+          <div class="days" id="hoursDays" role="group" aria-label="Çalışılan günler"></div>
+          <label class="field">Mesai dışında
+            <select id="hoursMode">
+              <option value="note">Bot cevap versin, mesai dışı olduğunu da belirtsin (önerilen)</option>
+              <option value="message">Yalnızca aşağıdaki mesajı göndersin</option>
+            </select>
+          </label>
+          <label class="field">Mesai dışı mesajı
+            <textarea id="hoursMessage" style="min-height:70px"></textarea>
+          </label>
+        </div>
       </div>
 
       <div class="card">
@@ -221,6 +321,11 @@
           <input type="text" id="ownerNumber" placeholder="905xxxxxxxxx" inputmode="tel">
         </label>
         <label class="check"><input type="checkbox" id="notifyOwner"> Yeni kayıtlarda bana WhatsApp'tan bildir</label>
+        <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük özet gönder (kaç müşteri yazdı, kaç sipariş geldi)</label>
+        <div class="row">
+          <label class="field">Özet saati <input type="time" id="summaryTime"></label>
+          <div style="align-self:end;margin-bottom:14px"><button class="btn ghost" type="button" id="summaryNow">Özeti şimdi gönder</button> <span class="meta" id="summaryNote" role="status"></span></div>
+        </div>
       </div>
 
       <div class="card">
@@ -271,6 +376,7 @@
     <section id="tab-siparisler" class="hidden">
       <h1>Siparişler</h1>
       <p class="sub">Botun aldığı sipariş, randevu ve talepler.</p>
+      <div class="toolbar"><a class="btn ghost" href="/api/orders.csv" download>Excel'e aktar</a></div>
       <div id="orders"></div>
     </section>
 
@@ -314,6 +420,7 @@ document.querySelectorAll("nav button").forEach((btn) => btn.addEventListener("c
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === btn));
   document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + currentTab));
   if (currentTab === "siparisler") loadOrders();
+  if (currentTab === "sohbetler") loadChats();
 }));
 
 // ---------- Durum ----------
@@ -361,6 +468,11 @@ async function refreshStatus() {
   $("qrBox").classList.toggle("hidden", !st.qr);
   if (st.qr && $("qrImg").src !== st.qr) $("qrImg").src = st.qr;
   $("logoutBtn").classList.toggle("hidden", !ok);
+  $("pairBox").classList.toggle("hidden", st.connection !== "qr");
+  $("pairResult").classList.toggle("hidden", !st.pairingCode);
+  $("pairCode").textContent = st.pairingCode || "";
+  if (ok && st.withinHours === false) $("connText").textContent += " Şu an mesai dışı.";
+  if (currentTab === "sohbetler") loadChats().catch(() => {});
   if (document.activeElement !== $("botEnabled")) $("botEnabled").checked = st.botEnabled;
   $("orderBadge").textContent = st.newOrders;
   $("orderBadge").classList.toggle("hidden", !st.newOrders);
@@ -376,7 +488,109 @@ $("logoutBtn").addEventListener("click", async () => {
   await api("/api/logout", {}); refreshStatus();
 });
 
+$("pairBtn").addEventListener("click", async () => {
+  $("pairError").textContent = "";
+  $("pairBtn").disabled = true;
+  try {
+    const r = await api("/api/pair", { number: $("pairNumber").value });
+    if (r.error) $("pairError").textContent = r.error;
+    await refreshStatus();
+  } catch (e) { $("pairError").textContent = "Kod alınamadı: " + e.message; }
+  $("pairBtn").disabled = false;
+});
+
+// ---------- Sohbetler ----------
+let openChat = null;
+let chatSignature = "";
+let chatListSignature = "";
+const shortTime = (ts) => {
+  if (!ts) return "";
+  const d = new Date(ts);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("tr-TR");
+};
+const chatTitle = (c) => c.name || (c.phone ? "+" + c.phone : "Müşteri");
+async function loadChats() {
+  const chats = await api("/api/chats");
+  if (openChat) {
+    openChat = chats.find((c) => c.id === openChat.id) || openChat;
+    return renderOpenChat();
+  }
+  $("chatDetail").classList.add("hidden");
+  $("chatList").classList.remove("hidden");
+  // Liste degismediyse yeniden cizme (odak ve tiklama kaybolmasin)
+  const listSignature = JSON.stringify(chats.map((c) => [c.id, c.lastTs, c.botOff, c.pausedUntil, c.name]));
+  if (listSignature === chatListSignature) return;
+  chatListSignature = listSignature;
+  if (!chats.length) return $("chatList").replaceChildren(el("div", { className: "card empty", textContent: "Henüz sohbet yok. Bir müşteri yazdığında burada görünür." }));
+  $("chatList").replaceChildren(el("div", { className: "card chatlist" }, ...chats.map((c) => {
+    const row = el("button", { className: "chatrow", type: "button" },
+      el("b", {}, chatTitle(c), c.botOff ? el("span", { className: "tag", textContent: "Bot kapalı" }) : c.pausedUntil ? el("span", { className: "tag", textContent: "Bot bekliyor" }) : null),
+      el("span", { className: "when", textContent: shortTime(c.lastTs) }),
+      el("span", { className: "last", textContent: (c.lastRole === "assistant" ? "↩ " : "") + (c.lastText || "") }));
+    row.addEventListener("click", () => { openChat = c; chatSignature = ""; renderOpenChat(); });
+    return row;
+  })));
+}
+async function renderOpenChat() {
+  const c = openChat;
+  $("chatList").classList.add("hidden");
+  $("chatDetail").classList.remove("hidden");
+  $("chatName").textContent = chatTitle(c);
+  $("chatPhone").textContent = (c.phone ? "+" + c.phone : "") + (c.pausedUntil ? ` · bot ${shortTime(c.pausedUntil)}'e kadar bekliyor` : "");
+  if (document.activeElement !== $("chatBotOn")) $("chatBotOn").checked = !c.botOff;
+  const messages = await api(`/api/chats/${encodeURIComponent(c.id)}/messages`);
+  if (openChat !== c) return;
+  const signature = c.id + ":" + messages.length + ":" + (messages.at(-1)?.ts || 0);
+  if (signature === chatSignature) return;
+  chatSignature = signature;
+  $("chatMessages").replaceChildren(...messages.map((m) => {
+    const mine = m.role === "assistant";
+    return el("div", { className: "msg " + (mine ? "user" : "bot") },
+      m.image ? el("img", { src: "/api/media/" + encodeURIComponent(m.image), alt: "Müşterinin gönderdiği fotoğraf", loading: "lazy" }) : null,
+      m.text,
+      el("small", { textContent: (mine ? (m.by === "yetkili" ? "Sen · " : "Bot · ") : "") + shortTime(m.ts) }));
+  }));
+  $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+}
+$("chatBack").addEventListener("click", () => { openChat = null; chatListSignature = ""; loadChats(); });
+$("chatBotOn").addEventListener("change", async (e) => {
+  if (!openChat) return;
+  await api(`/api/chats/${encodeURIComponent(openChat.id)}/bot`, { on: e.target.checked });
+  loadChats();
+});
+$("manualForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("manualInput").value.trim();
+  if (!text || !openChat) return;
+  $("manualError").textContent = "";
+  $("manualSend").disabled = true;
+  try {
+    const r = await api(`/api/chats/${encodeURIComponent(openChat.id)}/send`, { text });
+    if (r.error) $("manualError").textContent = r.error; else { $("manualInput").value = ""; await loadChats(); }
+  } catch (err) { $("manualError").textContent = "Gönderilemedi: " + err.message; }
+  $("manualSend").disabled = false;
+});
+
 // ---------- Ayarlar ----------
+const DAYS = [[1, "Pzt"], [2, "Sal"], [3, "Çar"], [4, "Per"], [5, "Cum"], [6, "Cmt"], [0, "Paz"]];
+$("hoursDays").replaceChildren(...DAYS.map(([value, label]) => el("label", {}, el("input", { type: "checkbox", value: String(value) }), label)));
+function toggleExtraFields() {
+  $("voiceFields").classList.toggle("hidden", !$("voiceEnabled").checked);
+  $("hoursFields").classList.toggle("hidden", !$("hoursEnabled").checked);
+}
+$("voiceEnabled").addEventListener("change", toggleExtraFields);
+$("hoursEnabled").addEventListener("change", toggleExtraFields);
+$("summaryNow").addEventListener("click", async () => {
+  $("summaryNow").disabled = true;
+  try {
+    await save();
+    const r = await api("/api/summary-now", {});
+    $("summaryNote").textContent = r.sent ? "Gönderildi ✓" : "Gönderilemedi: WhatsApp bağlı olmalı ve bildirim numarası yazılı olmalı.";
+  } catch (e) { $("summaryNote").textContent = "Hata: " + e.message; }
+  $("summaryNow").disabled = false;
+});
 function toggleSiteFields() {
   const type = $("siteType").value;
   $("wcFields").classList.toggle("hidden", type !== "woocommerce");
@@ -390,10 +604,18 @@ function fillSettings(s) {
   for (const id of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "pauseAfterHumanMinutes"]) $(id).value = s[id];
   $("notifyOwner").checked = s.notifyOwner;
   $("replyInGroups").checked = s.replyInGroups;
+  $("vision").checked = s.vision; $("sendImages").checked = s.sendImages; $("createOrders").checked = s.site.createOrders;
+  $("voiceEnabled").checked = s.voice.enabled; $("voiceProvider").value = s.voice.provider;
+  $("voiceKey").value = ""; $("voiceKey").placeholder = s.voice.apiKeySet ? "Kayıtlı (değiştirmek için yenisini yaz)" : "gsk_… / sk-…";
+  $("hoursEnabled").checked = s.hours.enabled; $("hoursStart").value = s.hours.start; $("hoursEnd").value = s.hours.end;
+  $("hoursMode").value = s.hours.mode; $("hoursMessage").value = s.hours.message;
+  document.querySelectorAll("#hoursDays input").forEach((c) => { c.checked = s.hours.days.includes(Number(c.value)); });
+  $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time;
+  toggleExtraFields();
   $("siteType").value = s.site.type; $("siteUrl").value = s.site.url; $("searchUrl").value = s.site.searchUrl; $("wcKey").value = s.site.wcKey;
   $("wcSecret").value = ""; $("wcSecret").placeholder = s.site.wcSecretSet ? "Kayıtlı (değiştirmek için yaz)" : "cs_…";
   $("apiKey").value = ""; $("apiKey").placeholder = s.ai.apiKeySet ? "Kayıtlı (değiştirmek için yenisini yaz)" : "sk-ant-…";
-  $("apiKeyNote").textContent = s.ai.apiKeySet ? "Anahtar kayıtlı; bu bilgisayarda saklanır." : "platform.claude.com → API Keys bölümünden oluşturup buraya yapıştır. Anahtar yalnızca bu bilgisayarda saklanır.";
+  $("apiKeyNote").textContent = s.ai.apiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "platform.claude.com → API Keys bölümünden oluşturup buraya yapıştır. Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   if (![...$("aiModel").options].some((o) => o.value === s.ai.model)) $("aiModel").add(new Option(s.ai.model, s.ai.model));
   $("aiModel").value = s.ai.model; $("aiEffort").value = s.ai.effort;
   toggleSiteFields();
@@ -405,7 +627,14 @@ function readSettings() {
     ownerNumber: $("ownerNumber").value, ignoreNumbers: $("ignoreNumbers").value,
     pauseAfterHumanMinutes: Number($("pauseAfterHumanMinutes").value),
     notifyOwner: $("notifyOwner").checked, replyInGroups: $("replyInGroups").checked,
-    site: { type: $("siteType").value, url: $("siteUrl").value, searchUrl: $("searchUrl").value, wcKey: $("wcKey").value, wcSecret: $("wcSecret").value },
+    vision: $("vision").checked, sendImages: $("sendImages").checked,
+    site: { type: $("siteType").value, url: $("siteUrl").value, searchUrl: $("searchUrl").value, wcKey: $("wcKey").value, wcSecret: $("wcSecret").value, createOrders: $("createOrders").checked },
+    voice: { enabled: $("voiceEnabled").checked, provider: $("voiceProvider").value, apiKey: $("voiceKey").value },
+    hours: {
+      enabled: $("hoursEnabled").checked, start: $("hoursStart").value, end: $("hoursEnd").value, mode: $("hoursMode").value, message: $("hoursMessage").value,
+      days: [...document.querySelectorAll("#hoursDays input:checked")].map((c) => Number(c.value)),
+    },
+    dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value },
     ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value },
   };
 }
@@ -443,13 +672,22 @@ async function loadOrders() {
     const del = el("button", { className: "btn danger", textContent: "Sil" });
     del.addEventListener("click", async () => { if (confirm(`#${o.no} numaralı kayıt silinsin mi?`)) { await api(`/api/orders/${o.no}`, undefined, "DELETE"); loadOrders(); refreshStatus(); } });
     const line = (label, value) => value ? el("div", {}, el("b", { textContent: label + ": " }), value) : null;
+    const track = el("input", { type: "text", value: o.tracking || "", placeholder: "Kargo takip no / teslimat notu", ariaLabel: "Kargo takip bilgisi" });
+    const trackBtn = el("button", { className: "btn ghost", type: "button", textContent: "Kaydet" });
+    trackBtn.addEventListener("click", async () => {
+      await api(`/api/orders/${o.no}/tracking`, { tracking: track.value });
+      trackBtn.textContent = "Kaydedildi ✓";
+      setTimeout(() => { trackBtn.textContent = "Kaydet"; }, 2000);
+    });
     return el("div", { className: "card order" },
       el("div", {},
         el("h3", {}, `${o.type || "Kayıt"} #${o.no}`, o.test ? el("span", { className: "tag", textContent: "TEST" }) : null),
         el("div", { className: "meta", textContent: new Date(o.createdAt).toLocaleString("tr-TR") }),
         el("ul", {}, ...o.items.map((i) => el("li", { textContent: `${i.qty} x ${i.name}${i.unitPrice ? " — " + i.unitPrice : ""}` }))),
         line("Müşteri", o.customerName), line("Telefon", o.phone || o.whatsapp), line("Adres", o.address),
-        line("Toplam", o.total), line("Ödeme", o.payment), line("Not", o.note)),
+        line("Toplam", o.total), line("Ödeme", o.payment), line("Not", o.note),
+        line("Sitedeki sipariş no", o.siteOrderNumber), line("Site hatası", o.siteError),
+        el("div", { className: "track" }, track, trackBtn)),
       el("div", { className: "actions" }, select, del));
   }));
 }
