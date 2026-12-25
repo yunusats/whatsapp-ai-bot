@@ -34,6 +34,9 @@ function getClient() {
 
 // Internet aramasi hesapta desteklenmiyorsa (ornegin ucretsiz Gemini) her mesajda yeniden denenmez.
 let searchBlockedUntil = 0;
+// Ayni soru sik gelir (ornegin "iPhone 16 renkleri"): bulunan sonuc 12 saat saklanir.
+const searchCache = new Map();
+const SEARCH_CACHE_MS = 12 * 60 * 60 * 1000;
 
 /** Saglayicinin kendi arama ozelligiyle (Gemini: Google Arama, Claude: web search) tek seferlik sorgu. */
 async function providerSearch(question) {
@@ -57,20 +60,30 @@ async function providerSearch(question) {
 /** Cihaz/urun bilgisi arar: once saglayicinin aramasi, olmazsa Wikipedia. JSON metni doner. */
 export async function internetSearch(device, question) {
   const query = `${device} ${question}`.trim();
+  const cacheKey = query.toLocaleLowerCase("tr").replace(/\s+/g, " ");
+  const cached = searchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < SEARCH_CACHE_MS) return cached.value;
+  const remember = (value) => {
+    searchCache.set(cacheKey, { ts: Date.now(), value });
+    if (searchCache.size > 300) searchCache.delete(searchCache.keys().next().value);
+    return value;
+  };
   if (Date.now() >= searchBlockedUntil) {
     try {
       const found = await providerSearch(query);
-      return JSON.stringify({ kaynak: found.kaynak, bilgi: found.text, kaynaklar: found.sources });
+      return remember(JSON.stringify({ kaynak: found.kaynak, bilgi: found.text, kaynaklar: found.sources }));
     } catch {
       searchBlockedUntil = Date.now() + 6 * 60 * 60 * 1000;
     }
   }
   const pages = await wikipediaLookup(device, question).catch(() => []);
   if (pages.length) {
-    return JSON.stringify({
-      uyari: "Başlığı aranan cihazla aynı olmayan sonucu kullanma. Burada fiyat ya da stok bilgisi yoktur.",
-      sonuclar: pages,
-    });
+    return remember(
+      JSON.stringify({
+        uyari: "Başlığı aranan cihazla aynı olmayan sonucu kullanma. Burada fiyat ya da stok bilgisi yoktur.",
+        sonuclar: pages,
+      }),
+    );
   }
   return JSON.stringify({
     sonuc: "İnternette güvenilir bir sonuç bulunamadı. Bu cihazı iyi tanıyorsan üreticinin açıkladığı bilgiyi paylaş; emin değilsen bilmediğini söyle.",

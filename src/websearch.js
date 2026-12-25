@@ -46,11 +46,12 @@ export function relevantText(text, question, limit = 2500) {
 }
 
 async function lookup(lang, device, question) {
-  const found = await api(lang, { action: "query", list: "search", srsearch: device, srlimit: "1" });
-  const title = found?.query?.search?.[0]?.title;
+  // Arama ve metin tek istekte alinir: Wikipedia art arda gelen istekleri sinirlar (429).
+  const found = await api(lang, { action: "query", generator: "search", gsrsearch: device, gsrlimit: "1", prop: "extracts", explaintext: "1" });
+  const page = Object.values(found?.query?.pages || {})[0];
+  const title = page?.title;
+  const text = page?.extract || "";
   if (!title) return null;
-  const page = await api(lang, { action: "query", prop: "extracts", explaintext: "1", redirects: "1", titles: title });
-  const text = Object.values(page?.query?.pages || {})[0]?.extract || "";
   const metin = relevantText(text, question);
   return metin ? { kaynak: `Wikipedia (${lang})`, baslik: title, link: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, metin } : null;
 }
