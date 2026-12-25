@@ -97,4 +97,5 @@ ico.writeUInt32LE(22, 18);
 fs.writeFileSync(path.join(here, "icon.png"), png);
 fs.writeFileSync(path.join(here, "icon.ico"), Buffer.concat([ico, png]));
 for (const size of [192, 512]) fs.writeFileSync(path.join(here, "..", "public", `icon-${size}.png`), render(size));
+fs.writeFileSync(path.join(here, "..", "android", "app", "src", "main", "res", "mipmap-xxxhdpi", "ic_launcher.png"), render(192));
 console.log(`icon.png (${png.length} bayt) ve icon.ico yazildi`);

@@ -1,0 +1,60 @@
+name: Android APK
+
+# android/ klasoru degisince (veya elle) APK derler ve "android" surumune yukler.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Imza anahtarini hazirla
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+
+      - name: APK derle
+        working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: botkey
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.${{ github.run_number }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: APK'yi adlandir
+        run: cp android/app/build/outputs/apk/release/app-release.apk WhatsApp-AI-Bot.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WhatsApp-AI-Bot-apk
+          path: WhatsApp-AI-Bot.apk
+
+      - name: Surume yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android >/dev/null 2>&1 || gh release create android --latest=false \
+            --title "Android uygulaması" \
+            --notes "WhatsApp AI Bot yönetim panelinin Android uygulaması. WhatsApp-AI-Bot.apk dosyasını telefona indirip kur; ilk açılışta botun çalıştığı sunucunun adresini yaz."
+          gh release upload android WhatsApp-AI-Bot.apk --clobber
