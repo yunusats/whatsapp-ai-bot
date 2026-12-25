@@ -252,7 +252,7 @@
 
       <div class="card">
         <h2>Web sitesi (ürün kontrolü)</h2>
-        <p class="hint">Müşteri bir ürün sorduğunda bot buradan fiyat ve stok bilgisine bakar.</p>
+        <p class="hint">Botun bakacağı siteyi buraya yaz. Müşteri bir ürün sorduğunda bot bu sitede arar, fiyatı ve stoğu buradan söyler ve ürünün linkini müşteriye gönderir.</p>
         <div class="row">
           <label class="field">Site türü
             <select id="siteType">
@@ -366,6 +366,7 @@
           <span class="note">Aile, arkadaş gibi botun cevap vermesini istemediğin numaralar; virgül veya satırla ayır.</span>
           <textarea id="ignoreNumbers" style="min-height:64px" placeholder="905xxxxxxxxx, 905yyyyyyyyy"></textarea>
         </label>
+        <label class="check"><input type="checkbox" id="webSearch"> <span>Renk, hafıza, teknik özellik sorularında internette ara <span class="meta">(fiyat ve stok yalnızca senin yazdığın siteden alınır)</span></span></label>
         <label class="check"><input type="checkbox" id="replyInGroups"> Grup mesajlarına da cevap ver (önerilmez)</label>
       </div>
 
@@ -756,7 +757,7 @@ function fillSettings(s) {
   $("geminiKey").value = ""; $("geminiKey").placeholder = s.ai.geminiKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "Anahtarı buraya yapıştır";
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time;
-  $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
+  $("webSearch").checked = s.webSearch; $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
   $("followEnabled").checked = s.followUp.enabled; $("followHours").value = s.followUp.hours; $("followMessage").value = s.followUp.message;
   toggleExtraFields();
   $("siteType").value = s.site.type; $("siteUrl").value = s.site.url; $("searchUrl").value = s.site.searchUrl; $("wcKey").value = s.site.wcKey;
@@ -782,7 +783,7 @@ function readSettings() {
       days: [...document.querySelectorAll("#hoursDays input:checked")].map((c) => Number(c.value)),
     },
     dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value },
-    notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
+    webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
     followUp: { enabled: $("followEnabled").checked, hours: Number($("followHours").value), message: $("followMessage").value },
     ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value,
       provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value },

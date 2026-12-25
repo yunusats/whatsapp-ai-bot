@@ -185,3 +185,30 @@ export async function listGeminiModels() {
     throw new Error(friendlyError(err, ""));
   }
 }
+
+/**
+ * Google Arama destekli (grounding) tek seferlik sorgu. Hesap desteklemiyorsa hata firlatir
+ * (ucretsiz kullanimda cogu modelde kapali); cagiran taraf yedek kaynaga gecer.
+ */
+export async function geminiGoogleSearch(question) {
+  const key = geminiKey();
+  if (!key) throw new Error("Gemini anahtarı yok");
+  const model = getSettings().ai.geminiModel || DEFAULT_GEMINI_MODEL;
+  const data = await request(`models/${encodeURIComponent(model)}:generateContent`, key, {
+    contents: [{ role: "user", parts: [{ text: `Google'da ara ve yalnızca bulduğun güncel bilgiye dayanarak kısa, net bir özet yaz (uydurma, emin olmadığını belirt): ${question}` }] }],
+    tools: [{ google_search: {} }],
+    generationConfig: { maxOutputTokens: 4000 },
+  });
+  const candidate = data.candidates?.[0];
+  const text = (candidate?.content?.parts || [])
+    .filter((part) => typeof part.text === "string" && !part.thought)
+    .map((part) => part.text)
+    .join("")
+    .trim();
+  if (!text) throw new Error("Arama sonucu boş");
+  const sources = (candidate.groundingMetadata?.groundingChunks || [])
+    .map((chunk) => chunk.web?.title || chunk.web?.uri)
+    .filter(Boolean)
+    .slice(0, 5);
+  return { text, sources };
+}

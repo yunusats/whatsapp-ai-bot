@@ -8,6 +8,14 @@ export const PRESETS = {
     recordFlow:
       "Sipariş almak için şunlara ihtiyacın var: ürün(ler) ve adet (varsa beden/renk gibi seçenek), alıcının adı soyadı, teslimat adresi ve ödeme tercihi. Eksik olanları tek tek, kısa sorularla tamamla.",
   },
+  teknoloji: {
+    label: "Telefon / Bilgisayar / Elektronik mağazası",
+    recordLabel: "Sipariş",
+    role:
+      "Telefon, bilgisayar, tablet ve aksesuar satan bir mağazanın müşteri temsilcisisin. Müşterilerin cihaz fiyatı, stok, renk ve hafıza seçenekleri, teknik özellik ve model karşılaştırma sorularını yanıtlar ve sipariş alırsın.",
+    recordFlow:
+      "Sipariş almak için şunlara ihtiyacın var: cihazın tam modeli (hafıza/RAM ve renk seçeneğiyle), adet, alıcının adı soyadı, teslimat adresi (ya da mağazadan teslim) ve ödeme tercihi. Eksik olanları tek tek, kısa sorularla tamamla.",
+  },
   restoran: {
     label: "Restoran / Kafe / Paket servis",
     recordLabel: "Sipariş",

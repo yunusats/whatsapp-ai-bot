@@ -28,6 +28,7 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Takip mesajı**: ürün sorup sipariş vermeyene bir kez hatırlatma (isteğe bağlı).
 - **Öğrendikleri**: sahibin elle verdiği cevaplar onaylanınca bota öğretilir.
 - **WhatsApp'tan yönetim**: "Kendine mesaj" sohbetine `bot bugünkü siparişler`, `bot 1005'i onayla` gibi komutlar yazılır.
+- **Telefon / bilgisayar mağazası** iş türü: sitede bulunan ürünün linkini gönderir; renk, hafıza ve teknik özellik sorularında internette arar (Gemini: Google Arama, Claude: web araması; olmazsa Wikipedia). Fiyat ve stok yalnızca ayarlı siteden alınır.
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
 
 ## Claude kimlik bilgisi

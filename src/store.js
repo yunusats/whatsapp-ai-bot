@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS = {
     message: "Şu an mesai saatleri dışındayız. Mesajınızı aldık, mesai başladığında size döneceğiz.",
   },
   dailySummary: { enabled: false, time: "21:00" },
+  webSearch: true, // urun/cihaz ozellikleri (renk, hafiza, teknik ozellik) icin internette arama
   paymentInfo: "", // IBAN / odeme talimati: musteri havale-EFT secerse bot bunu paylasir
   notifyCustomer: true, // siparis durumu degisince musteriye haber ver
   followUp: {

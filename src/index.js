@@ -122,7 +122,7 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
