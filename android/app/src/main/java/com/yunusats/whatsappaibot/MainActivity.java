@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Environment;
 import android.text.InputType;
@@ -15,9 +16,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
+import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -28,8 +31,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Yonetim panelini uygulama icinde acar. Ilk acilista sunucu adresi sorulur ve telefonda saklanir.
- * Oturum cerezi kalici oldugu icin panel sifresi bir kez girilir.
+ * Yonetim panelini uygulama icinde acar. Sunucu adresi derleme sirasinda gomulebilir (BuildConfig.DEFAULT_SERVER);
+ * gomulu degilse ilk acilista sorulur ve telefonda saklanir. Oturum cerezi kalici oldugu icin panel sifresi bir kez girilir.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "bot";
@@ -37,6 +40,7 @@ public class MainActivity extends Activity {
     private static final int INK = Color.rgb(29, 42, 36);
     private static final int ACCENT = Color.rgb(15, 107, 79);
     private static final int PAPER = Color.rgb(244, 241, 234);
+    private static final int MUTED = Color.rgb(107, 118, 111);
 
     private SharedPreferences prefs;
     private WebView web;
@@ -48,8 +52,9 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(INK);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         baseUrl = prefs.getString(KEY_URL, null);
+        if (baseUrl == null) baseUrl = normalize(BuildConfig.DEFAULT_SERVER);
         if (baseUrl == null) {
-            showSetup(null, "");
+            showSetup(null, null, "");
         } else {
             showPanel();
         }
@@ -59,26 +64,33 @@ public class MainActivity extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
 
-    /** Sunucu adresi ekrani: ilk acilista ve sunucuya ulasilamadiginda gosterilir. */
-    private void showSetup(String error, String currentValue) {
-        web = null;
+    private TextView text(String value, int color, int sp) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(color);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        return view;
+    }
+
+    /** Sunucu adresi ekrani: adres bilinmiyorsa ve sunucuya ulasilamadiginda (hata nedeniyle birlikte) gosterilir. */
+    private void showSetup(String error, String detail, String currentValue) {
+        if (web != null) {
+            web.stopLoading();
+            web = null;
+        }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_VERTICAL);
         root.setBackgroundColor(PAPER);
         root.setPadding(dp(28), dp(28), dp(28), dp(28));
 
-        TextView title = new TextView(this);
-        title.setText("WhatsApp AI Bot");
-        title.setTextColor(INK);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        TextView title = text("WhatsApp AI Bot", INK, 26);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         root.addView(title);
 
-        TextView info = new TextView(this);
-        info.setText("Botun çalıştığı sunucunun adresini yaz. Örnek: bot.siten.com");
-        info.setTextColor(Color.rgb(107, 118, 111));
-        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        TextView info = text(error == null
+                ? "Botun çalıştığı sunucunun adresini yaz. Örnek: bot.siten.com"
+                : "Sunucu adresi:", MUTED, 15);
         info.setPadding(0, dp(8), 0, dp(20));
         root.addView(info);
 
@@ -90,15 +102,16 @@ public class MainActivity extends Activity {
         input.setText(currentValue);
         root.addView(input, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        final TextView errorView = new TextView(this);
-        errorView.setTextColor(Color.rgb(163, 40, 43));
-        errorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        errorView.setPadding(0, dp(8), 0, dp(8));
-        errorView.setText(error == null ? "" : error);
+        final TextView errorView = text(error == null ? "" : error, Color.rgb(163, 40, 43), 14);
+        errorView.setPadding(0, dp(8), 0, dp(4));
         root.addView(errorView);
 
+        final TextView detailView = text(detail == null ? "" : "Teknik ayrıntı: " + detail, MUTED, 12);
+        detailView.setPadding(0, 0, 0, dp(10));
+        root.addView(detailView);
+
         Button connect = new Button(this);
-        connect.setText("Bağlan");
+        connect.setText(error == null ? "Bağlan" : "Tekrar dene");
         connect.setAllCaps(false);
         connect.setTextColor(Color.WHITE);
         connect.setBackgroundColor(ACCENT);
@@ -110,6 +123,7 @@ public class MainActivity extends Activity {
                 String url = normalize(input.getText().toString());
                 if (url == null) {
                     errorView.setText("Geçerli bir adres yaz (örnek: bot.siten.com).");
+                    detailView.setText("");
                     return;
                 }
                 baseUrl = url;
@@ -139,20 +153,25 @@ public class MainActivity extends Activity {
         return value;
     }
 
+    private String hostText() {
+        return baseUrl == null ? "" : baseUrl.replace("https://", "");
+    }
+
     private void showPanel() {
         final String host = Uri.parse(baseUrl).getHost();
-        web = new WebView(this);
-        web.setBackgroundColor(PAPER);
-        WebSettings settings = web.getSettings();
+        final WebView view = new WebView(this);
+        web = view;
+        view.setBackgroundColor(PAPER);
+        WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
 
-        web.setWebViewClient(new WebViewClient() {
+        view.setWebViewClient(new WebViewClient() {
             @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 Uri target = request.getUrl();
                 if ("https".equals(target.getScheme()) && host != null && host.equals(target.getHost())) return false;
                 // Panel disindaki baglantilar (urun sayfasi vb.) tarayicida acilir.
@@ -165,15 +184,40 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!request.isForMainFrame()) return;
-                showSetup("Sunucuya ulaşılamadı. Adresi ve internet bağlantını kontrol edip tekrar dene.",
-                        baseUrl.replace("https://", ""));
+            public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
+                if (v != web || !request.isForMainFrame()) return;
+                int code = error.getErrorCode();
+                String message;
+                if (code == ERROR_HOST_LOOKUP) {
+                    message = "Adres bulunamadı. Yeni açılan adreslerin telefona ulaşması birkaç dakika sürebilir: "
+                            + "uçak modunu açıp kapat ya da biraz sonra tekrar dene. İnternet bağlantını da kontrol et.";
+                } else if (code == ERROR_CONNECT || code == ERROR_TIMEOUT) {
+                    message = "Sunucuya bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.";
+                } else if (code == ERROR_FAILED_SSL_HANDSHAKE) {
+                    message = "Güvenli bağlantı kurulamadı.";
+                } else {
+                    message = "Sunucuya ulaşılamadı. Adresi ve internet bağlantını kontrol edip tekrar dene.";
+                }
+                showSetup(message, error.getDescription() + " (" + code + ")", hostText());
+            }
+
+            @Override
+            public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
+                handler.cancel(); // guvenilmeyen sertifikayla asla devam edilmez
+                if (v != web) return;
+                showSetup("Güvenli bağlantı kurulamadı: sunucunun sertifikası doğrulanamadı. Telefonun tarih ve saatini kontrol et.",
+                        "SSL " + error.getPrimaryError(), hostText());
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest request, WebResourceResponse response) {
+                if (v != web || !request.isForMainFrame() || response.getStatusCode() < 500) return;
+                showSetup("Sunucu şu an cevap vermiyor. Biraz sonra tekrar dene.", "HTTP " + response.getStatusCode(), hostText());
             }
         });
 
         // Siparisleri Excel dosyasi olarak indirme: oturum cereziyle birlikte Indirilenler klasorune kaydedilir.
-        web.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+        view.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             try {
                 DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
                 String cookie = CookieManager.getInstance().getCookie(url);
@@ -190,8 +234,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(web);
-        web.loadUrl(baseUrl + "/");
+        setContentView(view);
+        view.loadUrl(baseUrl + "/");
     }
 
     @Override

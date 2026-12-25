@@ -15,6 +15,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_DEFAULT_SERVER: ${{ secrets.DEFAULT_SERVER != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,6 +51,28 @@ jobs:
         with:
           name: WhatsApp-AI-Bot-apk
           path: WhatsApp-AI-Bot.apk
+
+      # Sunucu adresi gomulu kisisel derleme: yalnizca is akisi ciktisi olarak saklanir, herkese acik surume yuklenmez.
+      - name: Kisisel APK derle (adres gomulu)
+        if: ${{ env.HAS_DEFAULT_SERVER == 'true' }}
+        working-directory: android
+        env:
+          DEFAULT_SERVER: ${{ secrets.DEFAULT_SERVER }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: botkey
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.${{ github.run_number }}
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/WhatsApp-AI-Bot-kisisel.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('WhatsApp-AI-Bot-kisisel.apk') != '' }}
+        with:
+          name: WhatsApp-AI-Bot-kisisel
+          path: WhatsApp-AI-Bot-kisisel.apk
+          retention-days: 7
 
       - name: Surume yukle
         env:
