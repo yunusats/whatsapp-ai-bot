@@ -381,6 +381,7 @@ export async function convertToTry(amount, code) {
 }
 
 // ---------- Kacan satis ----------
+export const getInquiries = () => inquiries;
 let inquiries = loadData("inquiries.json", []); // { ts, chatId, name, phone, query, found, inStock }
 let priceGaps = loadData("pricegaps.json", []); // { ts, query, ours, rival, site }
 

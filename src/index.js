@@ -46,6 +46,7 @@ import {
 } from "./whatsapp.js";
 import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
+import { testNvidia, NVIDIA_MODEL_RE } from "./nvidia.js";
 import { parseWhen, botLabel } from "./extras.js";
 import { flushSaves } from "./store.js";
 
@@ -125,6 +126,8 @@ function publicSettings() {
   s.ai.apiKey = "";
   s.ai.geminiKeySet = Boolean(s.ai.geminiKey);
   s.ai.geminiKey = "";
+  s.ai.nvidiaKeySet = Boolean(s.ai.nvidiaKey);
+  s.ai.nvidiaKey = "";
   s.site.wcSecretSet = Boolean(s.site.wcSecret);
   s.site.wcSecret = "";
   s.voice.apiKeySet = Boolean(s.voice.apiKey);
@@ -271,7 +274,10 @@ app.post("/api/settings", (req, res) => {
     if (["low", "medium", "high"].includes(body.ai.effort)) ai.effort = body.ai.effort;
     if (typeof body.ai.apiKey === "string" && body.ai.apiKey.trim()) ai.apiKey = body.ai.apiKey.trim();
     if (body.ai.clearApiKey === true) ai.apiKey = "";
-    if (["claude", "gemini"].includes(body.ai.provider)) ai.provider = body.ai.provider;
+    if (["claude", "gemini", "nvidia"].includes(body.ai.provider)) ai.provider = body.ai.provider;
+    if (typeof body.ai.nvidiaModel === "string" && NVIDIA_MODEL_RE.test(body.ai.nvidiaModel)) ai.nvidiaModel = body.ai.nvidiaModel;
+    if (typeof body.ai.nvidiaKey === "string" && body.ai.nvidiaKey.trim()) ai.nvidiaKey = body.ai.nvidiaKey.trim().slice(0, 200);
+    if (body.ai.clearNvidiaKey === true) ai.nvidiaKey = "";
     if (typeof body.ai.geminiModel === "string" && /^gemini-[a-z0-9.-]{1,60}$/.test(body.ai.geminiModel)) ai.geminiModel = body.ai.geminiModel;
     if (typeof body.ai.geminiKey === "string" && body.ai.geminiKey.trim()) ai.geminiKey = body.ai.geminiKey.trim().slice(0, 200);
     if (body.ai.clearGeminiKey === true) ai.geminiKey = "";
@@ -421,6 +427,15 @@ app.get("/api/chats/:id/card", (req, res) => {
 app.post("/api/chats/:id/note", (req, res) => {
   if (!getChat(req.params.id)) return res.status(404).json({ error: "Sohbet bulunamadı" });
   res.json(touchChat(req.params.id, { note: String(req.body?.note || "").trim().slice(0, 1000) }));
+});
+
+// Kayitli NVIDIA anahtarini ve modelini gercek bir istekle dener; calisan modeli secer
+app.get("/api/nvidia-models", async (req, res) => {
+  try {
+    res.json(await testNvidia());
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // Kayitli Gemini anahtarinin kullanabildigi modeller (anahtarin calistigini da gosterir)

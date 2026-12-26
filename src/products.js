@@ -3,6 +3,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import * as cheerio from "cheerio";
 import { getSettings } from "./store.js";
+import { searchPriceList, getPriceList } from "./pricelist.js";
 
 const UA = "Mozilla/5.0 (compatible; StoreAssistantBot/1.0)";
 const TIMEOUT_MS = 12000;
@@ -329,16 +330,31 @@ async function searchGeneric(base, query, custom = (getSettings().site.searchUrl
 export async function searchProducts(query) {
   const { type } = getSettings().site;
   const base = siteBase();
+  // Elle girilen fiyat listesi: site yoksa tek kaynak, varsa site sonucuna eklenir
+  const listed = searchPriceList(query);
   if (type === "none" || !base) {
+    if (listed.length) return JSON.stringify({ arama: query, urunler: listed });
+    if (getPriceList().items.length) return JSON.stringify({ arama: query, urunler: [], sonuc: "Bu aramayla fiyat listesinde eşleşen ürün bulunamadı." });
     return JSON.stringify({
       sonuc: "Web sitesi bağlantısı ayarlı değil. Yalnızca işletme bilgilerinde yazanlara göre cevap ver; emin değilsen yetkiliye aktar.",
     });
   }
-  if (type === "generic") return JSON.stringify(await searchGeneric(base, query));
-  const items = type === "shopify" ? await searchShopify(base, query) : await searchWooCommerce(base, query);
-  return JSON.stringify(
-    items.length ? { arama: query, urunler: items } : { arama: query, urunler: [], sonuc: "Bu aramayla eşleşen ürün bulunamadı." },
-  );
+  try {
+    if (type === "generic") {
+      const page = await searchGeneric(base, query);
+      return JSON.stringify(listed.length ? { ...page, urunler: [...(page.urunler || []), ...listed] } : page);
+    }
+    const found = type === "shopify" ? await searchShopify(base, query) : await searchWooCommerce(base, query);
+    const names = new Set(found.map((p) => String(p.ad || "").toLocaleLowerCase("tr")));
+    const items = [...found, ...listed.filter((p) => !names.has(p.ad.toLocaleLowerCase("tr")))];
+    return JSON.stringify(
+      items.length ? { arama: query, urunler: items } : { arama: query, urunler: [], sonuc: "Bu aramayla eşleşen ürün bulunamadı." },
+    );
+  } catch (err) {
+    // Site o an acilmiyorsa fiyat listesindeki sonuc yine de verilir
+    if (listed.length) return JSON.stringify({ arama: query, urunler: listed, uyari: "Siteye ulaşılamadı; sonuçlar fiyat listesinden." });
+    throw err;
+  }
 }
 
 export async function readPage(url) {

@@ -2,6 +2,8 @@
 import { getSettings } from "./store.js";
 import { sendToCustomer, sendToOwner, log } from "./whatsapp.js";
 import { restartApp } from "./updater.js";
+import { buildTopAsked, formatTopAsked, parseCrossRules } from "./sales.js";
+import { getPriceList, savePriceList, searchPriceList } from "./pricelist.js";
 import { authEnabled, isOwner, listStaff, addStaff, removeStaff } from "./auth.js";
 import {
   getRepairs,
@@ -86,6 +88,24 @@ export function sanitizeFeatureSettings(body) {
     }
   }
   if (isObj(body.promo) && body.promo.dailyMax !== undefined) patch.promo = { dailyMax: int(body.promo.dailyMax, 1, 200, 30) };
+  if (typeof body.alternatives === "boolean") patch.alternatives = body.alternatives;
+  if (typeof body.multilingual === "boolean") patch.multilingual = body.multilingual;
+  if (isObj(body.crossSell)) {
+    patch.crossSell = {};
+    if (typeof body.crossSell.enabled === "boolean") patch.crossSell.enabled = body.crossSell.enabled;
+    if (typeof body.crossSell.rules === "string") {
+      // Yalnizca "anahtar: urunler" bicimindeki satirlar saklanir
+      patch.crossSell.rules = parseCrossRules(body.crossSell.rules.slice(0, 4000))
+        .map((r) => `${r.keys.join(", ")}: ${r.items.join(", ")}`)
+        .join("\n");
+    }
+  }
+  if (isObj(body.loyalty)) {
+    patch.loyalty = {};
+    if (typeof body.loyalty.enabled === "boolean") patch.loyalty.enabled = body.loyalty.enabled;
+    if (body.loyalty.minOrders !== undefined) patch.loyalty.minOrders = int(body.loyalty.minOrders, 1, 50, 1);
+    if (body.loyalty.percent !== undefined) patch.loyalty.percent = int(body.loyalty.percent, 1, 50, 5);
+  }
   if (isObj(body.backup)) {
     patch.backup = {};
     if (typeof body.backup.enabled === "boolean") patch.backup.enabled = body.backup.enabled;
@@ -166,6 +186,26 @@ export function installFeatureRoutes(app) {
   app.delete("/api/tradeins/:no", ownerOnly, (req, res) => res.json({ deleted: deleteTradeIn(req.params.no) }));
 
   // ---------- Kacan satis raporu ----------
+  // ---------- En cok sorulanlar ----------
+  app.get("/api/top-asked", ownerOnly, (req, res) => {
+    const data = buildTopAsked(Math.min(30, Math.max(1, Math.round(Number(req.query.days)) || 7)));
+    res.json({ data, text: formatTopAsked(data) });
+  });
+
+  // ---------- Fiyat listesi (sitede olmayan urunler) ----------
+  const priceListView = (extra = {}) => {
+    const list = getPriceList();
+    return { text: list.text, count: list.items.length, updatedAt: list.updatedAt || 0, items: list.items.slice(0, 100), ...extra };
+  };
+  app.get("/api/pricelist", ownerOnly, (req, res) => res.json(priceListView()));
+  app.post("/api/pricelist", ownerOnly, (req, res) => {
+    if (typeof req.body?.text !== "string") return res.status(400).json({ error: "Liste metni gerekli" });
+    const { skipped } = savePriceList(req.body.text);
+    log(`Fiyat listesi kaydedildi: ${getPriceList().items.length} ürün`);
+    res.json(priceListView({ skipped }));
+  });
+  app.get("/api/pricelist/search", ownerOnly, (req, res) => res.json(searchPriceList(String(req.query.q || "").slice(0, 120), 10)));
+
   app.get("/api/lost-sales", ownerOnly, (req, res) => {
     const data = buildLostSales(req.query.days || 7);
     res.json({ data, text: formatLostSales(data) });

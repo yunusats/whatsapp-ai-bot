@@ -16,6 +16,7 @@ import {
   markCampaignSent,
   getCampaign,
 } from "./features.js";
+import { buildTopAsked, formatTopAsked } from "./sales.js";
 
 const STOCK_GAP_MS = Number(process.env.STOCK_CHECK_MS) || 30 * 60 * 1000; // ortam degiskeni yalnizca denemeler icin
 let lastStockCheck = 0;
@@ -123,7 +124,7 @@ export async function runAutomation(deps) {
   await step("Kaçan satış raporu gönderilemedi", async () => {
     if (!isLostSalesDue(date)) return;
     setState({ lastLostSalesDate: dayKey(date) });
-    const text = formatLostSales(buildLostSales(7, now));
+    const text = [formatLostSales(buildLostSales(7, now)), formatTopAsked(buildTopAsked(7, now))].filter(Boolean).join("\n\n");
     if (text && (await sendToOwner(text))) log("Haftalık kaçan satış raporu gönderildi");
   });
 

@@ -317,6 +317,7 @@
         <button class="linkrow" type="button" id="summaryNow"><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Sunumu şimdi gönder<small id="summaryNote" role="status">İşlerin durumunu WhatsApp'tan hemen anlatır</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="servis"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Servis ve garanti<small id="servisNote">Tamirdeki cihazlar, garanti kayıtları</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="satis"><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Satış araçları<small id="satisNote">Takas, kampanya, kaçan satışlar</small></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="liste"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Fiyat listesi<small>Sitede olmayan ürünlerin fiyatları</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
       </div>
 
@@ -588,6 +589,21 @@
         </details>
 
         <details class="sect">
+          <summary><span class="tile" style="--c:#ff9f0a"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Satışı artır<small>Benzer ürün, yanında satış, yabancı dil, sadık müşteri</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="row-sw"><span class="t">Stokta yoksa benzerini öner<small>Sorulan ürün yoksa stokta olan benzerlerini sunar</small></span><input type="checkbox" class="sw" id="altEnabled"></label>
+            <label class="row-sw"><span class="t">Yanında ürün öner<small>Telefon soran müşteriye kılıf, cam gibi</small></span><input type="checkbox" class="sw" id="crossEnabled"></label>
+            <label class="field">Hangi ürünün yanında ne önerilsin?
+              <span class="note">Her satır: ürün kelimeleri : önerilecekler. Örn. telefon, iphone: kılıf, ekran koruyucu</span>
+              <textarea id="crossRules" style="min-height:80px" spellcheck="false"></textarea>
+            </label>
+            <label class="row-sw"><span class="t">Müşterinin dilinde cevap ver<small>İngilizce, Rusça, Arapça… Hazır bildirimler de çevrilir</small></span><input type="checkbox" class="sw" id="multiLang"></label>
+            <label class="row-sw"><span class="t">Sadık müşteri indirimi<small>Daha önce alışverişi tamamlanmış müşteriye</small></span><input type="checkbox" class="sw" id="loyEnabled"></label>
+            <label class="field">Kaç alışverişten sonra? <input type="number" id="loyMin" min="1" max="50" inputmode="numeric"></label>
+            <label class="field">İndirim yüzdesi <input type="number" id="loyPercent" min="1" max="50" inputmode="numeric"></label>
+          </div>
+        </details>
+        <details class="sect">
           <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Taksit, döviz ve takas<small>Taksit oranları, kur, stok haberi, kaçan satış raporu</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="field" style="margin-top:4px">Taksit oranları
@@ -641,14 +657,27 @@
           </div>
         </details>
         <details class="sect">
-          <summary><span class="tile" style="--c:#af52de"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Yapay zekâ<small>Gemini ya da Claude, API anahtarı</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#af52de"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Yapay zekâ<small>Gemini, NVIDIA ya da Claude; API anahtarı</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="field" style="margin-top:4px">Hangi yapay zekâ kullanılsın?
               <select id="aiProvider">
                 <option value="claude">Claude (Anthropic) — ücretli</option>
                 <option value="gemini">Gemini (Google) — ücretsiz kullanım hakkı var</option>
+                <option value="nvidia">NVIDIA — ücretsiz deneme hakkı var</option>
               </select>
             </label>
+            <div id="nvidiaFields">
+              <label class="field">NVIDIA API anahtarı
+                <span class="note">build.nvidia.com → giriş yap → bir model aç → "Get API Key". Anahtar nvapi- ile başlar. <span id="nvidiaKeyNote"></span></span>
+                <input type="password" id="nvidiaKey" autocomplete="new-password" placeholder="nvapi-…">
+              </label>
+              <label class="field">NVIDIA modeli
+                <span class="note">"Anahtarı dene"ye basınca çalışan model kendiliğinden seçilir. Sesli asistan için ayrıca Gemini anahtarı gerekir.</span>
+                <select id="nvidiaModel"></select>
+              </label>
+              <div class="send"><button class="btn ghost" type="button" id="nvidiaList">Anahtarı dene</button></div>
+              <p class="meta" id="nvidiaListMsg" role="status" style="margin:10px 0 0"></p>
+            </div>
             <div id="geminiFields">
               <label class="field">Gemini API anahtarı
                 <span class="note">Ücretsiz anahtar: aistudio.google.com → "Get API key". <span id="geminiKeyNote"></span></span>
@@ -726,6 +755,29 @@
       <div class="card"><h2>Garanti kayıtları</h2><div id="warList"></div></div>
     </section>
 
+    <!-- FIYAT LISTESI -->
+    <section id="tab-liste" class="hidden">
+      <button class="back" type="button" data-tab="durum">Ana sayfa</button>
+      <h1>Fiyat listesi</h1>
+      <p class="sub">Sitende olmayan ürünleri buraya yaz. Müşteri sorduğunda bot bu listeden de cevap verir.</p>
+      <div class="card">
+        <h2>Ürünler</h2>
+        <p class="hint">Her satıra bir ürün: ad ; fiyat ; stok ya da not. Excel'den kopyalayıp yapıştırabilirsin. Stokta olmayan ürünün sonuna "yok" yaz.</p>
+        <label class="field">Liste <textarea id="plText" style="min-height:220px" spellcheck="false" placeholder="iPhone 16 kılıf ; 350 TL&#10;Şarj aleti 20W ; 450 TL ; yok&#10;Powerbank 10000 mAh ; 899 TL ; 2 yıl garantili"></textarea></label>
+        <input type="file" id="plFile" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
+        <div class="send"><button class="btn" id="plSave" type="button">Kaydet</button> <button class="btn ghost" id="plPick" type="button">Dosyadan al</button></div>
+        <p class="meta" id="plMsg" role="status" style="margin:10px 0 0"></p>
+      </div>
+      <div class="card">
+        <h2>Listeyi dene</h2>
+        <p class="hint">Müşterinin soracağı gibi yaz; botun listede ne bulduğunu gör.</p>
+        <label class="field">Ürün <input type="text" id="plQuery" placeholder="Örn. iphone 16 kılıf"></label>
+        <div class="send"><button class="btn ghost" id="plTest" type="button">Ara</button></div>
+        <div id="plResults"></div>
+      </div>
+      <div class="card"><h2 id="plCount">Kayıtlı ürünler</h2><div id="plItems"></div></div>
+    </section>
+
     <!-- SATIS ARACLARI -->
     <section id="tab-satis" class="hidden">
       <button class="back" type="button" data-tab="durum">Ana sayfa</button>
@@ -742,6 +794,11 @@
         <label class="field">Mesaj <textarea id="promoText" style="min-height:80px" maxlength="800" placeholder="Örn. Bu hafta kılıf ve şarj aletlerinde %20 indirim."></textarea></label>
         <div class="send"><button class="btn" id="promoSend" type="button">Gönder</button> <button class="btn ghost hidden" id="promoCancel" type="button">Durdur</button> <span class="meta" id="promoMsg" role="status"></span></div>
         <p class="meta" style="margin:12px 0 0">Yalnızca kabul eden müşterilere, dakikada bir kişiye ve 10:00–20:00 arasında gider. Müşteri DUR yazarsa listeden çıkar.</p>
+      </div>
+      <div class="card">
+        <h2>En çok sorulanlar</h2>
+        <p class="hint">Son 7 günde müşterilerin en çok sorduğu ürünler. Neyi stoklayacağına karar verirken bak.</p>
+        <div id="topList"></div>
       </div>
       <div class="card">
         <h2>Kaçan satışlar</h2>
@@ -838,7 +895,7 @@ const el = (tag, props = {}, ...children) => {
 
 // ---------- Sekmeler ----------
 let currentTab = "durum";
-const TAB_PARENT = { bilgi: "ayarlar", test: "durum", servis: "durum", satis: "durum" };
+const TAB_PARENT = { bilgi: "ayarlar", test: "durum", servis: "durum", satis: "durum", liste: "durum" };
 const isStaff = () => document.body.classList.contains("staff"); // alt sayfalar: alt cubukta ust sekmesi secili kalir
 function showTab(name) {
   currentTab = name;
@@ -851,6 +908,7 @@ function showTab(name) {
   if (name === "ajanda") loadAgenda();
   if (name === "servis") loadService().catch(() => {});
   if (name === "satis") loadSales().catch(() => {});
+  if (name === "liste") loadPriceList().catch(() => {});
   if (name === "ayarlar") loadAdmin().catch(() => {});
 }
 document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
@@ -1155,10 +1213,30 @@ $("geminiList").addEventListener("click", async () => {
   setGeminiModel(current);
   $("geminiListMsg").textContent = `Anahtar çalışıyor ✓ ${r.models.length} model bulundu.`;
 });
+function setNvidiaModel(id) {
+  const select = $("nvidiaModel");
+  if (![...select.options].some((o) => o.value === id)) select.add(new Option(id, id));
+  select.value = id;
+}
+$("nvidiaList").addEventListener("click", async () => {
+  $("nvidiaListMsg").textContent = "Deneniyor… (yarım dakika sürebilir)";
+  const typed = $("nvidiaKey").value.trim();
+  const patch = { nvidiaModel: $("nvidiaModel").value };
+  if (typed) patch.nvidiaKey = typed;
+  await api("/api/settings", { ai: patch });
+  if (typed) { $("nvidiaKey").value = ""; $("nvidiaKey").placeholder = "Kayıtlı (değiştirmek için yenisini yapıştır)"; }
+  const r = await fetch("/api/nvidia-models").then((x) => x.json()).catch(() => ({ error: "Sunucuya ulaşılamadı" }));
+  if (r.error) { $("nvidiaListMsg").textContent = r.error; return; }
+  $("nvidiaModel").replaceChildren(...r.models.map((m) => new Option(m.id, m.id)));
+  setNvidiaModel(r.model);
+  $("nvidiaListMsg").textContent = !r.tools ? "Anahtar çalışıyor, ama bu model ürün arama gibi araçları kullanmadı. Listeden başka model seçip yeniden dene."
+    : r.changed ? `Anahtar çalışıyor ✓ Seçili model kullanılamadığı için ${r.model} seçildi.` : "Anahtar ve model çalışıyor ✓";
+});
 $("aiProvider").addEventListener("change", () => toggleExtraFields());
 function toggleExtraFields() {
   $("geminiFields").classList.toggle("hidden", $("aiProvider").value !== "gemini");
-  $("claudeFields").classList.toggle("hidden", $("aiProvider").value === "gemini");
+  $("nvidiaFields").classList.toggle("hidden", $("aiProvider").value !== "nvidia");
+  $("claudeFields").classList.toggle("hidden", $("aiProvider").value !== "claude");
   $("followFields").classList.toggle("hidden", !$("followEnabled").checked);
   $("voiceFields").classList.toggle("hidden", !$("voiceEnabled").checked);
   $("allowField").classList.toggle("hidden", $("replyMode").value !== "izinli");
@@ -1210,6 +1288,9 @@ function fillSettings(s) {
   document.querySelectorAll("#hoursDays input").forEach((c) => { c.checked = s.hours.days.includes(Number(c.value)); });
   $("aiProvider").value = s.ai.provider; setGeminiModel(s.ai.geminiModel);
   $("geminiKey").value = ""; $("geminiKey").placeholder = s.ai.geminiKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "Anahtarı buraya yapıştır";
+  setNvidiaModel(s.ai.nvidiaModel);
+  $("nvidiaKey").value = ""; $("nvidiaKey").placeholder = s.ai.nvidiaKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "nvapi-…";
+  $("nvidiaKeyNote").textContent = s.ai.nvidiaKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "";
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("humanTyping").checked = s.humanTyping;
   $("timezone").value = s.timezone; $("briefEnabled").checked = s.morningBrief.enabled; $("briefTime").value = s.morningBrief.time;
@@ -1238,6 +1319,8 @@ function fillSettings(s) {
   $("apptMinutes").value = s.appointments.slotMinutes; $("apptPerSlot").value = s.appointments.perSlot;
   $("fbEnabled").checked = s.feedback.enabled; $("fbDays").value = s.feedback.days; $("fbLink").value = s.feedback.reviewLink;
   $("backupEnabled").checked = s.backup.enabled; $("backupKeep").value = s.backup.keep;
+  $("altEnabled").checked = s.alternatives; $("crossEnabled").checked = s.crossSell.enabled; $("crossRules").value = s.crossSell.rules;
+  $("multiLang").checked = s.multilingual; $("loyEnabled").checked = s.loyalty.enabled; $("loyMin").value = s.loyalty.minOrders; $("loyPercent").value = s.loyalty.percent;
   syncQuick();
 }
 function readSettings() {
@@ -1272,8 +1355,11 @@ function readSettings() {
     appointments: { enabled: $("apptEnabled").checked, slotMinutes: Number($("apptMinutes").value), perSlot: Number($("apptPerSlot").value) },
     feedback: { enabled: $("fbEnabled").checked, days: Number($("fbDays").value), reviewLink: $("fbLink").value },
     backup: { enabled: $("backupEnabled").checked, keep: Number($("backupKeep").value) },
+    alternatives: $("altEnabled").checked, crossSell: { enabled: $("crossEnabled").checked, rules: $("crossRules").value }, multilingual: $("multiLang").checked,
+    loyalty: { enabled: $("loyEnabled").checked, minOrders: Number($("loyMin").value), percent: Number($("loyPercent").value) },
     ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value,
-      provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value },
+      provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value,
+      nvidiaKey: $("nvidiaKey").value, nvidiaModel: $("nvidiaModel").value },
   };
 }
 // Kaydet dugmesi yok: her degisiklik kendiliginden kaydedilir.
@@ -1282,6 +1368,7 @@ function afterSave(s) {
   // Yazilmakta olan alanlara dokunulmaz; yalnizca kaydedilen gizli anahtarlar temizlenir
   const secret = (id, isSet, text) => { if (isSet && document.activeElement !== $(id)) { $(id).value = ""; $(id).placeholder = text; } };
   secret("geminiKey", s.ai.geminiKeySet, "Kayıtlı (değiştirmek için yenisini yapıştır)");
+  secret("nvidiaKey", s.ai.nvidiaKeySet, "Kayıtlı (değiştirmek için yenisini yapıştır)");
   secret("apiKey", s.ai.apiKeySet, "Kayıtlı (değiştirmek için yenisini yaz)");
   secret("wcSecret", s.site.wcSecretSet, "Kayıtlı (değiştirmek için yaz)");
   secret("voiceKey", s.voice.apiKeySet, "Kayıtlı (değiştirmek için yenisini yaz)");
@@ -1442,7 +1529,11 @@ function renderPromo(p) {
   $("promoSend").disabled = p.running || !p.audience;
 }
 async function loadSales() {
-  const [t, p, l] = await Promise.all([api("/api/tradeins"), api("/api/promo"), api("/api/lost-sales")]);
+  const [t, p, l, top] = await Promise.all([api("/api/tradeins"), api("/api/promo"), api("/api/lost-sales"), api("/api/top-asked")]);
+  listInto("topList", (top.data?.urunler || []).map((x) => el("div", { className: "learn" },
+    el("div", { className: "qa" },
+      el("b", { textContent: x.urun }),
+      el("div", { className: "meta", textContent: [`${x.musteri} müşteri sordu`, x.alan ? `${x.alan} kişi aldı` : "", x.durum].filter(Boolean).join(" · ") })))), "Henüz sorulan ürün yok.");
   listInto("tradeList", (t.items || []).map((x) => {
     const offer = el("input", { type: "text", value: x.offer || "", placeholder: "Teklif, örn. 15.000 TL", ariaLabel: "Teklif" });
     const send = el("button", { className: "btn", type: "button", textContent: x.offer ? "Yeniden gönder" : "Teklifi gönder" });
@@ -1478,6 +1569,51 @@ $("promoSend").addEventListener("click", async () => {
 });
 $("promoCancel").addEventListener("click", async () => { renderPromo(await api("/api/promo/cancel", {})); $("promoMsg").textContent = "Durduruldu"; });
 $("lostSend").addEventListener("click", async () => { const r = await api("/api/lost-sales/send", {}); $("lostMsg").textContent = r.sent ? "Gönderildi ✓" : (r.error || "Gönderilemedi"); });
+
+// ---------- Fiyat listesi ----------
+const priceRow = (x) => el("div", { className: "learn" },
+  el("div", { className: "qa" },
+    el("b", { textContent: x.ad }),
+    el("div", { className: "meta", textContent: [x.fiyat, x.stokta === false ? "stokta yok" : "stokta var", x.not].filter(Boolean).join(" · ") })));
+function renderPriceList(d) {
+  $("plCount").textContent = d.count ? `Kayıtlı ürünler (${d.count})` : "Kayıtlı ürünler";
+  listInto("plItems", (d.items || []).map(priceRow), "Liste boş. Yukarıya ürünleri yazıp Kaydet'e bas.");
+  if (d.count > (d.items || []).length) $("plItems").append(el("p", { className: "meta", textContent: `İlk ${d.items.length} ürün gösteriliyor.` }));
+}
+async function loadPriceList() {
+  const d = await api("/api/pricelist");
+  if (d.error) return;
+  $("plText").value = d.text || "";
+  renderPriceList(d);
+}
+$("plSave").addEventListener("click", async () => {
+  const d = await api("/api/pricelist", { text: $("plText").value });
+  if (d.error) { $("plMsg").textContent = d.error; return; }
+  $("plMsg").textContent = `${d.count} ürün kaydedildi ✓` + (d.skipped ? ` — ${d.skipped} satır okunamadı (fiyatı yok ya da biçimi farklı)` : "");
+  renderPriceList(d);
+});
+$("plPick").addEventListener("click", () => $("plFile").click());
+$("plFile").addEventListener("change", async () => {
+  const file = $("plFile").files[0];
+  $("plFile").value = "";
+  if (!file) return;
+  if (file.size > 140000) { $("plMsg").textContent = "Dosya çok büyük (en fazla 140 KB)."; return; }
+  if (/\.xlsx?$/i.test(file.name)) { $("plMsg").textContent = "Excel dosyası doğrudan okunamaz: Excel'de hücreleri seçip buraya yapıştır ya da CSV olarak kaydet."; return; }
+  const bytes = await file.arrayBuffer();
+  let text;
+  // Excel'in CSV'si cogu zaman UTF-8 degildir: bozuksa Turkce Windows kodlamasiyla okunur
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("windows-1254").decode(bytes); }
+  $("plText").value = text.replace(/^\uFEFF/, "");
+  $("plMsg").textContent = "Dosya alındı. Kontrol edip Kaydet'e bas.";
+});
+async function testPriceList() {
+  const q = $("plQuery").value.trim();
+  if (!q) return;
+  const r = await api("/api/pricelist/search?q=" + encodeURIComponent(q));
+  listInto("plResults", (Array.isArray(r) ? r : []).map(priceRow), "Listede bulunamadı.");
+}
+$("plTest").addEventListener("click", testPriceList);
+$("plQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") testPriceList(); });
 
 // ---------- Yedek ve calisanlar ----------
 async function loadAdmin() {

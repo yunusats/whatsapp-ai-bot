@@ -21,7 +21,7 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Çalışma saatleri**: mesai dışında not düşer ya da sabit mesaj gönderir.
 - **Excel'e aktarma** ve **günlük özet** (WhatsApp'tan sahibine).
 - **Sesli mesaj**: Groq/OpenAI Whisper anahtarı girilirse yazıya çevrilip cevaplanır.
-- **Claude ya da Gemini**: Ayarlar → Yapay zekâ bölümünden seçilir. Gemini için Google AI Studio'dan alınan anahtar yapıştırılır (ücretsiz kullanımın istek sınırı vardır).
+- **Claude, Gemini ya da NVIDIA**: Ayarlar → Yapay zekâ bölümünden seçilir. Gemini için Google AI Studio'dan, NVIDIA için build.nvidia.com'dan alınan anahtar yapıştırılır (ücretsiz kullanımın istek sınırı vardır). NVIDIA'da "Anahtarı dene" düğmesi çalışan modeli kendiliğinden seçer.
 - **Sipariş durumu bildirimi**: durum değişince ya da kargo bilgisi girilince müşteriye WhatsApp mesajı gider.
 - **Ödeme**: IBAN/ödeme bilgisini paylaşır; müşteri dekont gönderince sahibine haber verir, ödemeyi sahibi onaylar.
 - **Müşteri kartı**: müşterinin önceki kayıtlarını ve sahibin notunu hatırlar.
@@ -52,6 +52,12 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Kampanya duyurusu**: yalnızca kabul eden müşterilere, dakikada bir kişiye ve günlük sınırla gider; müşteri DUR yazınca listeden çıkar.
 - **Otomatik yedek**: her gece veriler yedeklenir; panelden indirilebilir ve geri yüklenebilir.
 - **Çalışan hesapları**: çalışan kendi şifresiyle girer; yalnızca sohbetleri, siparişleri ve servis kayıtlarını görür.
+- **Muadil önerisi**: sorulan ürün stokta yoksa stokta olan benzerlerini fiyatıyla önerir.
+- **Yanında satış**: telefon soran müşteriye kılıf, ekran koruyucu gibi ürünleri önerir (kurallar ayarlardan yazılır).
+- **Fiyat listesi**: sitede olmayan ürünler panele yazılır ya da Excel'den yapıştırılır; bot bu listeden de cevap verir. Sahibi WhatsApp'tan "fiyat listesine ekle…" diyerek de günceller.
+- **En çok sorulanlar**: hangi ürünü kaç müşterinin sorduğu, kaçının aldığı; haftalık raporda ve panelde.
+- **Müşterinin dilinde cevap**: İngilizce, Rusça, Arapça… yazan müşteriye kendi dilinde cevap verir; hazır bildirimler de çevrilir.
+- **Sadık müşteri indirimi**: alışverişi tamamlanmış müşteriye ayarlanan yüzde kadar indirim (varsayılan kapalı).
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
 
 ## Claude kimlik bilgisi

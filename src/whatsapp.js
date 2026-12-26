@@ -32,7 +32,8 @@ import {
   bumpStat,
   dayKey,
 } from "./store.js";
-import { generateReply, generateAdminReply, presentationCommand, comparePrices } from "./ai.js";
+import { generateReply, generateAdminReply, presentationCommand, comparePrices, translateText } from "./ai.js";
+import { detectLang } from "./sales.js";
 import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
 import { runAutomation } from "./automation.js";
 import { logPriceGap, tradeInOwnerText, isStopWord, scheduleFeedback } from "./features.js";
@@ -165,10 +166,18 @@ async function sendHuman(jid, text) {
   }
 }
 
+/** Botun kendiliginden gonderdigi hazir mesaji, musteri baska dilde yaziyorsa o dile cevirir. */
+async function localize(jid, text) {
+  const lang = getChat(jid)?.lang;
+  if (!getSettings().multilingual || !lang || lang === "tr") return text;
+  return translateText(text, lang);
+}
+
 /** Sahibin komutuyla ya da ajandadan bir musteriye mesaj gonderir; gecmise yetkili mesaji olarak yazar. */
-export async function sendToCustomer(jid, text) {
+export async function sendToCustomer(jid, original) {
   if (!jid) return false;
   try {
+    const text = await localize(jid, original);
     await sendText(jid, text);
     appendHistory(jid, "assistant", text, { by: "yetkili" });
     if (getChat(jid)) touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
@@ -203,10 +212,11 @@ export async function notifyCustomer(order, kind) {
   // Tamamlanan sipariste birkac gun sonra memnuniyet sorulur (ayar aciksa)
   if (kind === "tamamlandi" && !order.test) scheduleFeedback({ chatId: orderChatId(order), ref: `${order.type} #${order.no}` });
   if (!getSettings().notifyCustomer || order.test) return false;
-  const text = statusMessage(order, kind);
+  const original = statusMessage(order, kind);
   const jid = orderChatId(order);
-  if (!text || !jid) return false;
+  if (!original || !jid) return false;
   try {
+    const text = await localize(jid, original);
     await sendText(jid, text);
     appendHistory(jid, "assistant", text);
     if (getChat(jid)) touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
@@ -431,9 +441,10 @@ async function runChat(jid) {
         if (settings.hours.mode === "message" && !settings.personalMode && !activeSleep()) {
           const awaySent = getState().awaySent || {};
           if (Date.now() - (awaySent[jid] || 0) > AWAY_MESSAGE_GAP_MS) {
-            await sendText(jid, settings.hours.message);
-            appendHistory(jid, "assistant", settings.hours.message);
-            touchChat(jid, { lastTs: Date.now(), lastText: settings.hours.message, lastRole: "assistant" });
+            const away = await localize(jid, settings.hours.message);
+            await sendText(jid, away);
+            appendHistory(jid, "assistant", away);
+            touchChat(jid, { lastTs: Date.now(), lastText: away, lastRole: "assistant" });
             const fresh = Object.fromEntries(
               Object.entries(awaySent).filter(([, ts]) => Date.now() - ts < AWAY_MESSAGE_GAP_MS),
             );
@@ -649,6 +660,11 @@ async function handleIncoming(msg) {
   appendHistory(jid, "user", text.slice(0, 4000), extra);
   touchChat(jid, { phone, name: c.meta.name, lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "user" });
   bumpStat("customers", jid);
+  // Yazilan dil hatirlanir: hazir bildirimler (siparis, tamir, randevu) o dile cevrilir
+  if (settings.multilingual) {
+    const lang = detectLang(plainText);
+    if (lang && lang !== getChat(jid)?.lang) touchChat(jid, { lang });
+  }
   sock?.readMessages([msg.key]).catch(() => {});
   // Kampanya mesajindan sonra "DUR" yazan musterinin izni yapay zekaya gitmeden kapatilir
   const chatInfo = getChat(jid);
@@ -861,7 +877,7 @@ async function sendFollowUp() {
   if (!jid) return;
   touchChat(jid, { interestTs: 0 }); // her ilgi icin yalnizca bir kez
   if (Date.now() < (chats.get(jid)?.pausedUntil || 0)) return; // yetkili sohbette
-  const text = settings.followUp.message;
+  const text = await localize(jid, settings.followUp.message);
   await sendText(jid, text);
   appendHistory(jid, "assistant", text);
   touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });

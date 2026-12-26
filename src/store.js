@@ -128,10 +128,14 @@ export const DEFAULT_SETTINGS = {
   feedback: { enabled: false, days: 3, reviewLink: "" }, // teslimden sonra memnuniyet sorusu
   promo: { dailyMax: 30 }, // kampanya: gunde en fazla kac kisiye
   backup: { enabled: true, keep: 7 }, // gecelik yedek, kac gun saklanacagi
+  alternatives: true, // stokta yoksa benzer urun oner
+  crossSell: { enabled: true, rules: "telefon, iphone, samsung, xiaomi: kılıf, ekran koruyucu, şarj aleti\nlaptop, notebook, macbook: çanta, mouse" },
+  multilingual: true, // musteri hangi dilde yazarsa o dilde cevap
+  loyalty: { enabled: false, minOrders: 1, percent: 5 },
   staff: [], // calisan hesaplari: [{ id, name, salt, hash }] (sifrenin kendisi saklanmaz)
   voice: { enabled: false, provider: "groq", apiKey: "" },
-  // provider: "claude" | "gemini". Gemini anahtari ve modeli ayri tutulur; saglayici degisince digeri silinmez.
-  ai: { provider: "claude", apiKey: "", model: "claude-opus-5-6", effort: "low", geminiKey: "", geminiModel: "gemini-flash-latest" },
+  // provider: "claude" | "gemini" | "nvidia". Her saglayicinin anahtari ve modeli ayri tutulur; saglayici degisince digerleri silinmez.
+  ai: { provider: "claude", apiKey: "", model: "claude-opus-5-6", effort: "low", geminiKey: "", geminiModel: "gemini-flash-latest", nvidiaKey: "", nvidiaModel: "nvidia/nemotron-3.5-lightning-30b-a3b" },
 };
 
 const isPlainObject = (v) => v && typeof v === "object" && !Array.isArray(v);
