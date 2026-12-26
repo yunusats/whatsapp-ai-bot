@@ -158,9 +158,23 @@ export function learnablePair(previous, reply) {
 // ---------- Ajanda ----------
 const MAX_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** "2026-12-26T15:00" bicimindeki yerel zamani milisaniyeye cevirir; gecersiz, gecmis ya da 90 gunden uzaksa hata firlatir. */
+export const DEFAULT_REMIND_MS = 60 * 60 * 1000;
+
+/**
+ * "2026-12-26T15:00" bicimindeki yerel zamani milisaniyeye cevirir; gecersiz, gecmis ya da 90 gunden uzaksa hata firlatir.
+ * Bos deger: bir saat sonra. Yalnizca "15:00": bugun o saat.
+ */
 export function parseWhen(value, now = Date.now()) {
-  const text = String(value || "").trim();
+  const text = String(value ?? "").trim();
+  // Zaman verilmediyse is gun icindedir: bir saat sonra hatirlatilir
+  if (!text) return now + DEFAULT_REMIND_MS;
+  // Yalnizca saat verildiyse bugunun o saati (gecmisse yarin)
+  const timeOnly = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(text);
+  if (timeOnly) {
+    const date = new Date(now);
+    date.setHours(Number(timeOnly[1]), Number(timeOnly[2]), 0, 0);
+    return date.getTime() > now ? date.getTime() : date.getTime() + 24 * 60 * 60 * 1000;
+  }
   if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(text)) throw new Error("Zaman YYYY-AA-GGTSS:DD biçiminde olmalı, örn. 2026-12-26T15:00");
   const ms = new Date(text.replace(" ", "T")).getTime();
   if (Number.isNaN(ms)) throw new Error("Geçersiz tarih/saat");
@@ -348,4 +362,57 @@ export function buildBusinessReport(date = new Date()) {
       .map((a) => ({ zaman: formatWhen(a.when), konu: a.text, musteri: a.name || undefined })),
     urun_bekleyen_musteriler: Object.entries(waitCounts).map(([urun, kisi]) => ({ urun, kisi })).slice(0, 10),
   };
+}
+
+// ---------- Fiyat sorusunda rakip karsilastirmasi (sahibe gonderilir) ----------
+/** Aramayla en ilgili urunler: adinda arama kelimelerinden en cok gecenler. */
+export function pickRelevant(items, query, max = 3) {
+  const words = String(query || "").toLocaleLowerCase("tr").split(/\s+/).filter((w) => w.length >= 2);
+  return (items || [])
+    .map((item, index) => {
+      const name = String(item?.ad || "").toLocaleLowerCase("tr");
+      return { item, index, score: words.filter((w) => name.includes(w)).length };
+    })
+    .filter((x) => x.item?.ad && (x.score > 0 || !words.length))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, max)
+    .map((x) => x.item);
+}
+
+const priceLine = (p) => {
+  const price = p.fiyat === null || p.fiyat === undefined || p.fiyat === "" ? "fiyat yok" : `${p.fiyat}${p.para_birimi ? ` ${p.para_birimi}` : ""}`;
+  return `• ${String(p.ad).slice(0, 70)} — ${price}${p.stokta === false ? " (stok yok)" : ""}`;
+};
+
+/**
+ * Sahibe gidecek "burada bu kadar, surada bu kadar" mesaji. Rakiplerde hicbir sey bulunamadiysa null.
+ * own: urun_ara sonucu (JSON metni), rivals: searchCompetitors sonucu, nearby: internet aramasi ozeti (varsa)
+ */
+export function formatPriceComparison({ query, own, rivals = [], nearby = "", customer = "", location = "" }) {
+  const rivalBlocks = [];
+  let anyRival = false;
+  for (const r of rivals) {
+    const picked = pickRelevant(r.urunler, query);
+    if (picked.length) {
+      anyRival = true;
+      rivalBlocks.push(`🏷️ *${r.site}*\n${picked.map(priceLine).join("\n")}${picked[0].link ? `\n${picked[0].link}` : ""}`);
+    } else if (r.hata) rivalBlocks.push(`🏷️ *${r.site}*: siteye ulaşılamadı`);
+    else rivalBlocks.push(`🏷️ *${r.site}*: eşleşen ürün bulunamadı`);
+  }
+  const near = String(nearby || "").trim();
+  if (!anyRival && !near) return null;
+  let ownData = {};
+  try {
+    ownData = JSON.parse(own);
+  } catch {
+    /* kendi site sonucu okunamadi */
+  }
+  const mine = pickRelevant(ownData.urunler, query);
+  const lines = [`🔎 *Fiyat sorusu: ${String(query).slice(0, 80)}*`];
+  if (customer) lines.push(`👤 ${customer}`);
+  lines.push(`🏪 *Bizde*\n${mine.length ? mine.map(priceLine).join("\n") : "• Sitemizde eşleşen ürün bulunamadı"}`);
+  lines.push(...rivalBlocks);
+  if (near) lines.push(`📍 *Yakındaki mağazalar${location ? ` (${location})` : ""} — internet araması*\n${near.slice(0, 900)}`);
+  lines.push("_Ürünlerin aynı model olduğunu linkten kontrol et._");
+  return lines.join("\n\n");
 }

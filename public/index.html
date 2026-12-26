@@ -2,152 +2,238 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1d2a24">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <title>WhatsApp AI Bot — Yönetim Paneli</title>
 <style>
   :root {
-    --bg: #f4f1ea; --card: #fffdf8; --ink: #1d2a24; --muted: #6b766f; --line: #e1dccf;
-    --accent: #0f6b4f; --accent-ink: #fff; --accent-soft: #dcefe6; --warn: #b4541a; --warn-soft: #fbe9dc;
-    --danger: #a3282b; --radius: 12px;
+    color-scheme: light dark;
+    --bg: #f2f2f7; --surface: #ffffff; --fill: #f0f0f5; --ink: #1c1c1e; --ink2: #6c6c70; --sep: rgba(60, 60, 67, .16);
+    --blue: #0071e3; --blue-soft: rgba(0, 113, 227, .1); --green: #34c759; --green-ink: #1f8a3b; --green-soft: rgba(52, 199, 89, .16);
+    --red: #d70015; --red-soft: rgba(215, 0, 21, .09); --orange: #b25000; --orange-soft: rgba(255, 149, 0, .16);
+    --sw-off: #e3e3e8; --bubble: #e9e9eb; --bar: rgba(249, 249, 251, .86); --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000; --surface: #1c1c1e; --fill: #2c2c2e; --ink: #f5f5f7; --ink2: #a1a1a6; --sep: rgba(84, 84, 88, .6);
+      --blue: #0a84ff; --blue-soft: rgba(10, 132, 255, .2); --green: #30d158; --green-ink: #30d158; --green-soft: rgba(48, 209, 88, .2);
+      --red: #ff453a; --red-soft: rgba(255, 69, 58, .18); --orange: #ff9f0a; --orange-soft: rgba(255, 159, 10, .2);
+      --sw-off: #39393d; --bubble: #2c2c2e; --bar: rgba(22, 22, 24, .86);
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-  .app { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
-  aside { background: var(--ink); color: #e8efe9; padding: 24px 14px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; }
-  .brand { font-weight: 700; font-size: 17px; padding: 0 10px 18px; letter-spacing: -.01em; }
-  .brand small { display: block; font-weight: 400; color: #9fb3a8; font-size: 12px; }
-  nav button { all: unset; display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 9px; cursor: pointer; color: #c9d6ce; }
-  nav button:hover { background: #2a3a32; }
-  nav button.active { background: #e8efe9; color: var(--ink); font-weight: 600; }
-  nav button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #49b890; outline-offset: 2px; }
-  .badge { background: #e4572e; color: #fff; border-radius: 99px; font-size: 12px; padding: 0 7px; font-weight: 600; }
-  .side-foot { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid #33443b; font-size: 13px; color: #9fb3a8; }
-  .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; color: #e8efe9; font-weight: 600; margin-bottom: 8px; }
-  .switch input { appearance: none; width: 40px; height: 22px; border-radius: 99px; background: #56655d; position: relative; cursor: pointer; margin: 0; transition: background .15s; }
-  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
-  .switch input:checked { background: #2fae7f; }
-  .switch input:checked::after { transform: translateX(18px); }
-  main { padding: 32px 40px 80px; max-width: 920px; }
-  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; margin-bottom: 18px; }
-  .card h2 { font-size: 16px; margin: 0 0 4px; }
-  .card .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 16px; }
-  label.field { display: block; margin-bottom: 14px; font-weight: 600; font-size: 14px; }
-  label.field span.note { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  input[type=text], input[type=password], input[type=number], input[type=time], select, textarea {
-    width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #cfc9ba; border-radius: 8px; background: #fff; font: inherit; color: var(--ink);
-  }
-  textarea { min-height: 120px; resize: vertical; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .check { display: flex; gap: 9px; align-items: flex-start; margin-bottom: 12px; font-size: 14px; }
-  .check input { margin-top: 4px; accent-color: var(--accent); }
-  .btn { font: inherit; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 9px 18px; border-radius: 8px; cursor: pointer; }
-  .btn:hover { filter: brightness(1.08); }
-  .btn.ghost { background: transparent; color: var(--accent); }
-  .btn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
-  .btn:disabled { opacity: .55; cursor: default; }
-  .types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
-  .types label { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; cursor: pointer; display: flex; gap: 9px; align-items: center; background: #fff; font-size: 14px; }
-  .types label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-  .types input { accent-color: var(--accent); }
-  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--warn-soft); color: var(--warn); }
-  .pill.ok { background: var(--accent-soft); color: var(--accent); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
+  .hidden { display: none !important; }
+  .icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* Iskelet: genis ekranda yan menu, telefonda alt sekme cubugu */
+  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+  .side { position: sticky; top: 0; height: 100vh; padding: 28px 14px; border-right: 1px solid var(--sep); background: color-mix(in srgb, var(--surface) 55%, var(--bg)); }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: -.01em; padding: 0 12px 20px; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  nav button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border-radius: 10px; cursor: pointer; color: var(--ink); }
+  nav button .icon { color: var(--blue); }
+  nav button:hover { background: var(--fill); }
+  nav button.active { background: var(--blue); color: #fff; font-weight: 600; }
+  nav button.active .icon { color: #fff; }
+  nav button:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
+  .badge { margin-left: auto; background: #ff3b30; color: #fff; border-radius: 99px; font-size: 12px; line-height: 20px; min-width: 20px; text-align: center; padding: 0 6px; font-weight: 600; }
+  main { padding: 36px 40px 72px; max-width: 760px; width: 100%; }
+
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -.022em; font-weight: 700; }
+  .sub { color: var(--ink2); margin: 0 0 22px; font-size: 15px; }
+  .group-title { font-size: 13px; font-weight: 500; color: var(--ink2); margin: 26px 16px 8px; }
+  .meta { color: var(--ink2); font-size: 13px; }
+  .hint { color: var(--ink2); font-size: 13.5px; margin: 0 0 12px; }
+
+  /* Kartlar ve gruplu listeler */
+  .card, .list { background: var(--surface); border-radius: var(--radius); margin-bottom: 16px; }
+  .card { padding: 18px; }
+  .card h2 { font-size: 17px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .list { overflow: hidden; }
+  .list > * + * { border-top: 1px solid var(--sep); }
+  .linkrow { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 16px; min-height: 52px; cursor: pointer; }
+  .linkrow:hover, .sect > summary:hover { background: color-mix(in srgb, var(--fill) 60%, transparent); }
+  .linkrow:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: -3px; }
+  .linkrow .t, .sect > summary .t { flex: 1; min-width: 0; }
+  .t small { display: block; color: var(--ink2); font-size: 13px; font-weight: 400; line-height: 1.35; margin-top: 1px; }
+  .chev { width: 8px; height: 8px; border-right: 2px solid var(--ink2); border-top: 2px solid var(--ink2); transform: rotate(45deg); opacity: .55; flex: none; margin-right: 4px; transition: transform .2s; }
+  .tile { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; background: var(--c, #8e8e93); }
+  .tile .icon { width: 18px; height: 18px; stroke-width: 2; }
+
+  /* Acilir ayar gruplari */
+  .sect > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px; min-height: 52px; cursor: pointer; }
+  .sect > summary::-webkit-details-marker { display: none; }
+  .sect > summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: -3px; }
+  .sect[open] > summary .chev { transform: rotate(135deg); }
+  .sect[open] > summary { font-weight: 600; }
+  .sect-body { padding: 2px 16px 18px; }
+  .sect-body > .hint:first-child { margin-top: 4px; }
+  .more { margin-top: 14px; border-top: 1px solid var(--sep); padding-top: 4px; }
+  .more > summary { list-style: none; cursor: pointer; color: var(--blue); font-size: 15px; padding: 8px 0; }
+  .more > summary::-webkit-details-marker { display: none; }
+
+  /* Anahtarli satirlar (tek dokunus) */
+  .row-sw { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; min-height: 50px; cursor: pointer; }
+  .sect-body > .row-sw + .row-sw, .sect-body > .row-sw + .field, .sect-body > .field + .row-sw { border-top: 1px solid var(--sep); }
+  .list > .row-sw { padding: 10px 16px; }
+  input.sw { appearance: none; -webkit-appearance: none; flex: none; width: 51px; height: 31px; border-radius: 99px; background: var(--sw-off); position: relative; cursor: pointer; margin: 0; transition: background .2s; }
+  input.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .22); transition: transform .2s; }
+  input.sw:checked { background: var(--green); }
+  input.sw:checked::after { transform: translateX(20px); }
+  input.sw.big { width: 84px; height: 50px; }
+  input.sw.big::after { width: 46px; height: 46px; }
+  input.sw.big:checked::after { transform: translateX(34px); }
+
+  /* Ana sayfa: botun ana anahtari */
+  .hero { background: var(--surface); border-radius: 22px; padding: 22px; margin-bottom: 16px; }
+  .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .hero-title { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .hero-sub { color: var(--ink2); margin: 6px 0 0; font-size: 15px; }
+  .hero .pill { margin-top: 14px; }
+  .hero.off .hero-title { color: var(--ink2); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--orange-soft); color: var(--orange); }
+  .pill.ok { background: var(--green-soft); color: var(--green-ink); }
   .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-  .qr { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
-  .qr img { width: 240px; height: 240px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-  .qr ol { margin: 0; padding-left: 20px; }
-  .log { list-style: none; margin: 0; padding: 0; font-size: 13.5px; max-height: 320px; overflow: auto; }
-  .log li { padding: 6px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 12px; }
-  .log time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-  .log li.error { color: var(--danger); }
-  .savebar { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 35%); padding: 22px 0 14px; display: flex; gap: 14px; align-items: center; }
-  .saved { color: var(--accent); font-weight: 600; }
-  pre { background: #1d2a24; color: #d7e6dd; padding: 14px; border-radius: 8px; overflow: auto; max-height: 300px; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
-  .order { display: grid; grid-template-columns: 1fr auto; gap: 8px 18px; }
-  .order h3 { margin: 0; font-size: 16px; }
-  .order .meta { color: var(--muted); font-size: 13px; }
-  .order ul { margin: 8px 0; padding-left: 18px; }
-  .order .actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 150px; }
-  .tag { font-size: 11px; background: var(--warn-soft); color: var(--warn); border-radius: 5px; padding: 1px 6px; margin-left: 6px; vertical-align: middle; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
-  .chat { display: flex; flex-direction: column; gap: 8px; min-height: 260px; max-height: 460px; overflow: auto; padding: 14px; background: #e9e3d6; border-radius: 10px; margin-bottom: 12px; }
-  .msg { max-width: 78%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; font-size: 14.5px; }
-  .msg.user { align-self: flex-end; background: #d6f4c8; }
-  .msg.bot { align-self: flex-start; background: #fff; }
-  .msg.event { align-self: center; background: transparent; color: var(--muted); font-size: 12.5px; }
-  .msg.err { align-self: center; background: #f8dcdc; color: var(--danger); font-size: 13px; }
-  .send { display: flex; gap: 10px; }
-  .send input { margin: 0; }
-  .overlay { position: fixed; inset: 0; background: rgba(29, 42, 36, .82); display: grid; place-items: center; z-index: 10; padding: 20px; }
-  .overlay .card { max-width: 440px; text-align: center; margin: 0; }
-  .overlay h2 { font-size: 20px; margin-bottom: 8px; }
-  .overlay p { color: var(--muted); margin: 0 0 18px; }
-  .overlay .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-  .overlay a.btn { text-decoration: none; }
-  .version { font-size: 12px; margin: 6px 0 0; }
-  a.btn { text-decoration: none; display: inline-block; }
-  .paircode { font: 700 30px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; margin: 14px 0 8px; }
-  .errtext { color: var(--danger); font-size: 13.5px; margin: 8px 0 0; }
-  .days { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
-  .days label { border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; background: #fff; cursor: pointer; font-size: 14px; display: flex; gap: 6px; align-items: center; }
-  .days label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-  .days input { accent-color: var(--accent); }
+  .qr { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+  .qr img { width: 220px; height: 220px; border-radius: 14px; background: #fff; padding: 8px; }
+  .qr ol, #pairResult ol { margin: 0; padding-left: 20px; }
+  .paircode { font: 700 30px/1.2 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .12em; margin: 14px 0 8px; }
+  .errtext { color: var(--red); font-size: 13.5px; margin: 8px 0 0; }
+
+  /* Form alanlari */
+  label.field { display: block; margin: 14px 0 0; padding-top: 0; font-size: 14px; font-weight: 600; }
+  .sect-body > .field + .row-sw { margin-top: 14px; }
+  .sect-body > .row-sw + .field { padding-top: 14px; margin-top: 0; }
+  label.field .note { display: block; font-weight: 400; color: var(--ink2); font-size: 13px; margin-top: 2px; }
+  input[type=text], input[type=password], input[type=number], input[type=time], input[type=datetime-local], select, textarea {
+    width: 100%; margin-top: 7px; padding: 11px 12px; border: 0; border-radius: 10px; background: var(--fill); font-size: 16px; font-weight: 400; min-height: 44px;
+  }
+  textarea { min-height: 110px; resize: vertical; line-height: 1.4; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .send, .track { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .send input, .track input { margin: 0; flex: 1; min-width: 0; }
+  .btn { border: 0; background: var(--blue); color: #fff; font-weight: 600; padding: 10px 18px; border-radius: 12px; cursor: pointer; min-height: 44px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .btn:hover { filter: brightness(1.06); }
+  .btn.ghost { background: var(--blue-soft); color: var(--blue); }
+  .btn.danger { background: var(--red-soft); color: var(--red); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .types { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+  .types label, .days label { border-radius: 10px; padding: 10px 12px; cursor: pointer; display: flex; gap: 8px; align-items: center; background: var(--fill); font-size: 14.5px; }
+  .types label:has(input:checked), .days label:has(input:checked) { background: var(--blue); color: #fff; font-weight: 600; }
+  .types input, .days input { position: absolute; opacity: 0; pointer-events: none; }
+  .types label:has(input:focus-visible), .days label:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
+  .days { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+  pre { background: var(--fill); padding: 14px; border-radius: 10px; overflow: auto; max-height: 300px; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+
+  /* Hareketler, sohbetler, siparisler */
+  .log { list-style: none; margin: 0; padding: 0 16px 8px; font-size: 14px; max-height: 320px; overflow: auto; }
+  .log li { padding: 8px 0; border-top: 1px solid var(--sep); display: flex; gap: 12px; }
+  .log time { color: var(--ink2); font-variant-numeric: tabular-nums; flex: none; }
+  .log li.error { color: var(--red); }
+  .empty { color: var(--ink2); text-align: center; padding: 44px 18px; }
   .chatlist { padding: 0; overflow: hidden; }
-  .chatrow { all: unset; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; box-sizing: border-box; padding: 13px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .chatrow:last-child { border-bottom: 0; }
-  .chatrow:hover { background: #f6f2e8; }
-  .chatrow .last { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chatrow .when { color: var(--muted); font-size: 12.5px; text-align: right; }
+  .chatrow { all: unset; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; box-sizing: border-box; padding: 12px 16px; cursor: pointer; }
+  .chatrow + .chatrow { border-top: 1px solid var(--sep); }
+  .chatrow:hover { background: color-mix(in srgb, var(--fill) 60%, transparent); }
+  .chatrow:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: -3px; }
+  .chatrow .last { color: var(--ink2); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chatrow .when { color: var(--ink2); font-size: 13px; text-align: right; }
   .chathead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-  .chathead .who { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
-  .meta { color: var(--muted); font-size: 13px; }
-  .msg img { display: block; max-width: 220px; max-height: 260px; border-radius: 8px; margin-bottom: 6px; }
-  .msg small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+  .chathead .who { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
+  .chathead .row-sw { min-height: 0; padding: 0; font-size: 14px; }
+  .cardbox { border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: var(--fill); font-size: 14px; }
+  .cardbox input { background: var(--surface); }
+  .chat { display: flex; flex-direction: column; gap: 6px; min-height: 260px; max-height: 480px; overflow: auto; padding: 4px 2px 12px; }
+  .msg { max-width: 78%; padding: 8px 13px; border-radius: 18px; white-space: pre-wrap; word-break: break-word; font-size: 15.5px; }
+  .msg.user { align-self: flex-end; background: var(--blue); color: #fff; border-bottom-right-radius: 6px; }
+  .msg.bot { align-self: flex-start; background: var(--bubble); border-bottom-left-radius: 6px; }
+  .msg.event { align-self: center; background: transparent; color: var(--ink2); font-size: 13px; }
+  .msg.err { align-self: center; background: var(--red-soft); color: var(--red); font-size: 13.5px; }
+  .msg img { display: block; max-width: 220px; max-height: 260px; border-radius: 12px; margin-bottom: 6px; }
+  .msg small { display: block; font-size: 11.5px; margin-top: 3px; opacity: .7; }
+  .tag { font-size: 11.5px; background: var(--orange-soft); color: var(--orange); border-radius: 6px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; font-weight: 600; }
   .toolbar { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 14px; }
-  .track { display: flex; gap: 8px; margin-top: 10px; }
-  .track input { margin: 0; }
-  .learn { border-top: 1px solid var(--line); padding: 12px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
+  .order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; }
+  .order h3 { margin: 0; font-size: 17px; }
+  .order ul { margin: 8px 0; padding-left: 18px; }
+  .order .actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 160px; }
+  .order .actions select { margin: 0; }
+  .learn { border-top: 1px solid var(--sep); padding: 12px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
   .learn .qa { min-width: 0; word-break: break-word; }
   .learn .acts { display: flex; gap: 8px; align-items: flex-start; }
-  .learn .acts .btn { padding: 5px 12px; }
-  .cardbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: #fff; font-size: 14px; }
-  .hidden { display: none !important; }
-  @media (max-width: 760px) {
-    .app { grid-template-columns: 1fr; }
-    aside { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
-    .brand { padding: 0 10px 0 4px; } .brand small { display: none; }
-    nav { display: flex; flex-wrap: wrap; gap: 4px; }
-    nav button { width: auto; gap: 6px; }
-    .side-foot { margin: 0 0 0 auto; border: 0; padding: 0; } .side-foot p { display: none; } .switch { margin: 0; }
-    main { padding: 22px 16px 70px; }
+  .learn .acts .btn { padding: 6px 12px; min-height: 36px; font-size: 14px; }
+  .back { all: unset; color: var(--blue); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; padding: 6px 4px 6px 0; }
+  .back::before { content: ""; width: 9px; height: 9px; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(45deg); margin-left: 3px; }
+  .foot { text-align: center; color: var(--ink2); font-size: 13px; margin: 22px 0 0; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--bg); padding: 9px 18px; border-radius: 99px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 30; max-width: calc(100vw - 32px); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.bad { background: var(--red); color: #fff; }
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); display: grid; place-items: center; z-index: 40; padding: 20px; }
+  .overlay .card { max-width: 420px; text-align: center; margin: 0; padding: 26px; }
+  .overlay h2 { font-size: 20px; margin-bottom: 8px; }
+  .overlay p { color: var(--ink2); margin: 0 0 18px; }
+  .overlay .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+  @media (max-width: 860px) {
+    .app { display: block; }
+    .side { position: fixed; top: auto; bottom: 0; left: 0; right: 0; height: auto; z-index: 20; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--sep); background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+    .brand { display: none; }
+    nav { flex-direction: row; gap: 0; }
+    nav button { flex: 1; flex-direction: column; gap: 2px; padding: 5px 2px; font-size: 10.5px; font-weight: 500; color: var(--ink2); position: relative; border-radius: 8px; text-align: center; }
+    nav button .icon { color: var(--ink2); width: 25px; height: 25px; }
+    nav button:hover { background: transparent; }
+    nav button.active { background: transparent; color: var(--blue); font-weight: 600; }
+    nav button.active .icon { color: var(--blue); }
+    .badge { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; font-size: 11px; line-height: 17px; min-width: 17px; padding: 0 5px; }
+    main { padding: calc(18px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom)); max-width: none; }
+    h1 { font-size: 30px; }
+    .hero-title { font-size: 25px; }
     .row, .types { grid-template-columns: 1fr; }
     .order { grid-template-columns: 1fr; }
+    .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+    .msg { max-width: 86%; }
   }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-6 4z"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8zM9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1-5h14l1 5M5 9v11h14V9M9 20v-6h6v6"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 12l2 2 4-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2zM10 21h4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11"/></symbol>
+</svg>
+
 <div class="app">
-  <aside>
-    <div class="brand">WhatsApp AI Bot<small>Yönetim paneli</small></div>
-    <nav>
-      <button data-tab="durum" class="active">Durum</button>
-      <button data-tab="sohbetler">Sohbetler</button>
-      <button data-tab="ayarlar">Ayarlar</button>
-      <button data-tab="ajanda">Ajanda <span class="badge hidden" id="agendaBadge"></span></button>
-      <button data-tab="bilgi">Öğrendikleri <span class="badge hidden" id="learnBadge"></span></button>
-      <button data-tab="siparisler">Siparişler <span class="badge hidden" id="orderBadge"></span></button>
-      <button data-tab="test">Test sohbeti</button>
+  <aside class="side">
+    <div class="brand">WhatsApp AI Bot</div>
+    <nav aria-label="Bölümler">
+      <button data-tab="durum" class="active"><svg class="icon"><use href="#i-home"/></svg><span>Ana sayfa</span></button>
+      <button data-tab="sohbetler"><svg class="icon"><use href="#i-chat"/></svg><span>Sohbetler</span></button>
+      <button data-tab="siparisler"><svg class="icon"><use href="#i-bag"/></svg><span>Siparişler</span><span class="badge hidden" id="orderBadge"></span></button>
+      <button data-tab="ajanda"><svg class="icon"><use href="#i-cal"/></svg><span>Ajanda</span><span class="badge hidden" id="agendaBadge"></span></button>
+      <button data-tab="ayarlar"><svg class="icon"><use href="#i-set"/></svg><span>Ayarlar</span></button>
     </nav>
-    <div class="side-foot">
-      <label class="switch"><input type="checkbox" id="botEnabled"> Bot açık</label>
-      <p>Kapalıyken gelen mesajlara cevap verilmez.</p>
-      <p class="version" id="versionText"></p>
-      <button class="btn ghost hidden" id="panelLogout" style="margin-top:10px;padding:5px 12px;color:#c9d6ce;border-color:#56655d">Panelden çık</button>
-    </div>
   </aside>
 
   <div class="overlay hidden" id="updateOverlay" role="alertdialog" aria-labelledby="updateTitle" aria-describedby="updateText">
@@ -160,15 +246,22 @@
       </div>
     </div>
   </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <main>
-    <!-- DURUM -->
+    <!-- ANA SAYFA -->
     <section id="tab-durum">
-      <h1>Durum</h1>
-      <p class="sub">WhatsApp bağlantısı ve botun son hareketleri.</p>
-      <div class="card">
-        <h2>WhatsApp bağlantısı <span class="pill" id="connPill">Başlatılıyor</span></h2>
-        <p class="hint" id="connText">Bağlantı kuruluyor…</p>
+      <h1>Ana sayfa</h1>
+      <p class="sub">Botu tek dokunuşla aç, kapat ve yönet.</p>
+      <div class="hero" id="hero">
+        <div class="hero-top">
+          <div>
+            <div class="hero-title" id="powerTitle">Bot açık</div>
+            <p class="hero-sub" id="connText">Bağlantı kuruluyor…</p>
+          </div>
+          <input type="checkbox" class="sw big" id="botEnabled" aria-label="Botu aç ya da kapat">
+        </div>
+        <span class="pill" id="connPill">Başlatılıyor</span>
         <div class="qr hidden" id="qrBox">
           <img id="qrImg" alt="WhatsApp bağlantısı için QR kod">
           <ol>
@@ -178,7 +271,7 @@
           </ol>
         </div>
         <div class="hidden" id="pairBox">
-          <p class="hint" style="margin:18px 0 8px"><b>QR okutamıyor musun?</b> Paneli WhatsApp'ın kurulu olduğu telefondan açtıysan numaranla bağla:</p>
+          <p class="hint" style="margin:18px 0 0"><b>QR okutamıyor musun?</b> Paneli WhatsApp'ın kurulu olduğu telefondan açtıysan numaranla bağla:</p>
           <div class="send">
             <input type="text" id="pairNumber" placeholder="905xxxxxxxxx" inputmode="tel" aria-label="WhatsApp numaran (ülke koduyla)">
             <button class="btn ghost" id="pairBtn">Kod al</button>
@@ -193,12 +286,26 @@
           </div>
           <p class="errtext" id="pairError" role="alert"></p>
         </div>
-        <button class="btn danger hidden" id="logoutBtn">Oturumu kapat / numara değiştir</button>
       </div>
-      <div class="card">
-        <h2>Son hareketler</h2>
+
+      <h2 class="group-title">Hızlı ayarlar</h2>
+      <div class="list">
+        <label class="row-sw"><span class="t">Sesli asistan<small>Sesli mesajını dinler, sesli cevap verir</small></span><input type="checkbox" class="sw" data-quick="vaEnabled"></label>
+        <label class="row-sw"><span class="t">Yalnızca izin verdiklerime cevap ver<small>Kapalıyken herkese cevap verir</small></span><input type="checkbox" class="sw" data-quick="replyMode" data-on="izinli" data-off="herkes"></label>
+        <label class="row-sw"><span class="t">Rakip fiyatlarını bana gönder<small>Müşteri fiyat sorduğunda rakipleri tarar</small></span><input type="checkbox" class="sw" data-quick="priceWatch"></label>
+        <label class="row-sw"><span class="t">Bekleyen siparişi hatırlat<small>Onaylamadığın siparişi tekrar bildirir</small></span><input type="checkbox" class="sw" data-quick="remindEnabled"></label>
+        <label class="row-sw"><span class="t">Günlük sunum<small>Her gün işlerin özetini anlatır</small></span><input type="checkbox" class="sw" data-quick="summaryEnabled"></label>
+        <label class="row-sw"><span class="t">Sabah ajandası<small>Her sabah günün işlerini gönderir</small></span><input type="checkbox" class="sw" data-quick="briefEnabled"></label>
+      </div>
+      <div class="list">
+        <button class="linkrow" type="button" id="summaryNow"><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Sunumu şimdi gönder<small id="summaryNote" role="status">İşlerin durumunu WhatsApp'tan hemen anlatır</small></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
+      </div>
+
+      <details class="list sect">
+        <summary><span class="t">Son hareketler</span><span class="chev"></span></summary>
         <ul class="log" id="logList"></ul>
-      </div>
+      </details>
     </section>
 
     <!-- SOHBETLER -->
@@ -208,14 +315,14 @@
       <div id="chatList"></div>
       <div class="card hidden" id="chatDetail">
         <div class="chathead">
-          <button class="btn ghost" id="chatBack">← Geri</button>
+          <button class="back" id="chatBack" type="button">Sohbetler</button>
           <div class="who"><b id="chatName"></b><span class="meta" id="chatPhone"></span></div>
-          <label class="check" style="margin:0"><input type="checkbox" id="chatBotOn"> Bot bu sohbette açık</label>
+          <label class="row-sw">Bot açık <input type="checkbox" class="sw" id="chatBotOn"></label>
         </div>
         <div class="cardbox">
           <div id="chatOrders" class="meta"></div>
           <div class="track">
-            <input type="text" id="chatNote" placeholder="Bu müşteri hakkında not (bot da görür). Örn. toptancı, %10 indirimli" aria-label="Müşteri notu">
+            <input type="text" id="chatNote" placeholder="Müşteri notu (bot da görür)" aria-label="Müşteri notu">
             <button class="btn ghost" type="button" id="chatNoteSave">Kaydet</button>
           </div>
         </div>
@@ -225,298 +332,311 @@
           <button class="btn" id="manualSend">Gönder</button>
         </form>
         <p class="errtext" id="manualError" role="alert"></p>
-        <p class="hint" style="margin:10px 0 0">Buradan yazdığında bot bu sohbette bir süre susar (Ayarlar → Davranış). Geçmişte yalnızca son mesajlar tutulur.</p>
+        <p class="meta" style="margin:10px 0 0">Buradan yazdığında bot bu sohbette bir süre susar.</p>
       </div>
     </section>
 
     <!-- AYARLAR -->
     <section id="tab-ayarlar" class="hidden">
       <h1>Ayarlar</h1>
-      <p class="sub">Botun hangi iş için, nasıl çalışacağını buradan belirle.</p>
+      <p class="sub">Değişiklikler kendiliğinden kaydedilir.</p>
 
-      <div class="card">
-        <h2>Bot hangi iş için kullanılacak?</h2>
-        <p class="hint">Seçtiğin iş türü botun rolünü ve sipariş/randevu alma şeklini belirler.</p>
-        <div class="types" id="types"></div>
-        <label class="field">İşletme adı
-          <input type="text" id="businessName" placeholder="Örn. Ayşe Butik">
-        </label>
-        <div class="row">
-          <label class="field">Asistanın adı
-            <span class="note">Müşteriye kendini bu adla tanıtır. Boş bırakabilirsin.</span>
-            <input type="text" id="assistantName" maxlength="40" placeholder="Örn. Elif">
-          </label>
-          <label class="field">Konuşma tarzı
-            <select id="tone">
-              <option value="samimi">Sıcak ve samimi</option>
-              <option value="resmi">Resmî</option>
-            </select>
-          </label>
-        </div>
-        <label class="check"><input type="checkbox" id="humanTyping"> <span>İnsan gibi yazsın <span class="meta">("yazıyor…" görünür, uzun cevaplar iki üç mesaja bölünür)</span></span></label>
-        <label class="field">İşletme bilgileri
-          <span class="note">Bot müşterilere buradaki bilgilere göre cevap verir: adres, çalışma saatleri, kargo ücreti ve süresi, ödeme seçenekleri, iade koşulları, menü/hizmet ve fiyat listesi…</span>
-          <textarea id="businessInfo" placeholder="Çalışma saatleri: Hafta içi 09:00-18:00&#10;Kargo: 500 TL üzeri ücretsiz, altı 60 TL. 1-3 iş günü.&#10;Ödeme: Kapıda ödeme veya havale/EFT.&#10;İade: 14 gün içinde."></textarea>
-        </label>
-        <label class="field">Ek talimatlar (isteğe bağlı)
-          <span class="note">Botun uymasını istediğin özel kurallar. Örn. "Müşteriye 'siz' diye hitap et", "Toptan satış sorulursa yetkiliye aktar".</span>
-          <textarea id="extraInstructions" style="min-height:80px"></textarea>
-        </label>
-      </div>
-
-      <div class="card">
-        <h2>Web sitesi (ürün kontrolü)</h2>
-        <p class="hint">Botun bakacağı siteyi buraya yaz. Müşteri bir ürün sorduğunda bot bu sitede arar, fiyatı ve stoğu buradan söyler ve ürünün linkini müşteriye gönderir.</p>
-        <div class="row">
-          <label class="field">Site türü
-            <select id="siteType">
-              <option value="none">Web sitesi yok</option>
-              <option value="woocommerce">WooCommerce (WordPress)</option>
-              <option value="shopify">Shopify</option>
-              <option value="generic">Diğer (site sayfalarını oku)</option>
-            </select>
-          </label>
-          <label class="field">Site adresi
-            <input type="text" id="siteUrl" placeholder="https://magazam.com">
-          </label>
-        </div>
-        <div id="wcFields" class="hidden">
-          <p class="hint">API anahtarı isteğe bağlıdır; boş bırakılırsa mağazanın herkese açık ürün verisi kullanılır. Anahtarla (WooCommerce → Ayarlar → Gelişmiş → REST API, "Okuma" yetkisi) stok adedi de görülür.</p>
-          <div class="row">
-            <label class="field">Consumer key <input type="text" id="wcKey" placeholder="ck_…" autocomplete="off"></label>
-            <label class="field">Consumer secret <input type="password" id="wcSecret" autocomplete="new-password"></label>
+      <div class="list">
+        <details class="sect">
+          <summary><span class="tile" style="--c:#0071e3"><svg class="icon"><use href="#i-store"/></svg></span><span class="t">İşletme<small>İş türü, ad, bilgiler, konuşma tarzı</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Bot hangi iş için kullanılacak?</label>
+            <div class="types" id="types"></div>
+            <label class="field">İşletme adı
+              <input type="text" id="businessName" placeholder="Örn. Ayşe Butik">
+            </label>
+            <div class="row">
+              <label class="field">Asistanın adı
+                <input type="text" id="assistantName" maxlength="40" placeholder="Örn. Elif">
+              </label>
+              <label class="field">Konuşma tarzı
+                <select id="tone">
+                  <option value="samimi">Sıcak ve samimi</option>
+                  <option value="resmi">Resmî</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">İşletme bilgileri
+              <span class="note">Adres, çalışma saatleri, kargo, ödeme, iade, fiyat listesi… Bot buna göre cevap verir.</span>
+              <textarea id="businessInfo" placeholder="Çalışma saatleri: Hafta içi 09:00-18:00&#10;Kargo: 500 TL üzeri ücretsiz, altı 60 TL. 1-3 iş günü.&#10;Ödeme: Kapıda ödeme veya havale/EFT.&#10;İade: 14 gün içinde."></textarea>
+            </label>
+            <label class="field">Özel kurallar (isteğe bağlı)
+              <span class="note">Örn. "Müşteriye 'siz' diye hitap et", "Toptan satış sorulursa bana aktar".</span>
+              <textarea id="extraInstructions" style="min-height:76px"></textarea>
+            </label>
+            <label class="row-sw"><span class="t">İnsan gibi yazsın<small>"yazıyor…" görünür, uzun cevap birkaç mesaja bölünür</small></span><input type="checkbox" class="sw" id="humanTyping"></label>
           </div>
-          <label class="check"><input type="checkbox" id="createOrders"> <span>Botun aldığı siparişi sitede de oluştur <span class="meta">(API anahtarı "Okuma/Yazma" yetkili olmalı; sipariş "beklemede" olarak açılır)</span></span></label>
-        </div>
-        <div id="genericFields" class="hidden">
-          <label class="field">Arama adresi şablonu (isteğe bağlı)
-            <span class="note">Sitende bir arama yapıp adres çubuğundaki adresi kopyala, aradığın kelimenin yerine {q} yaz. Örn. https://magazam.com/arama?kelime={q}</span>
-            <input type="text" id="searchUrl">
-          </label>
-        </div>
-        <div class="send" id="siteTest">
-          <input type="text" id="testQuery" placeholder="Bağlantıyı dene: bir ürün adı yaz" aria-label="Deneme araması">
-          <button class="btn ghost" id="testProductBtn">Dene</button>
-        </div>
-        <pre id="testResult" class="hidden"></pre>
-        <label class="check" style="margin:14px 0 0"><input type="checkbox" id="sendImages"> Müşteri ürün sorduğunda ürünün fotoğrafını da gönder</label>
-      </div>
+        </details>
 
-      <div class="card">
-        <h2>Fotoğraf ve sesli mesaj</h2>
-        <label class="check"><input type="checkbox" id="vision"> Müşterinin gönderdiği fotoğrafları anla (ürün fotoğrafı, dekont vb.)</label>
-        <label class="check"><input type="checkbox" id="voiceEnabled"> <span>Sesli mesajları ayrı bir ses servisiyle yazıya çevir <span class="meta">(Gemini anahtarın varsa gerekmez: sesli mesajları Gemini anlar)</span></span></label>
-        <div class="row" id="voiceFields">
-          <label class="field">Ses servisi
-            <select id="voiceProvider">
-              <option value="groq">Groq — ücretsiz kotası var (console.groq.com)</option>
-              <option value="openai">OpenAI (platform.openai.com)</option>
-            </select>
-          </label>
-          <label class="field">Ses servisi API anahtarı
-            <input type="password" id="voiceKey" autocomplete="new-password">
-          </label>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Çalışma saatleri</h2>
-        <p class="hint">Mesai dışında gelen mesajlara botun nasıl davranacağını belirler.</p>
-        <label class="check"><input type="checkbox" id="hoursEnabled"> Çalışma saatlerini kullan</label>
-        <div id="hoursFields">
-          <div class="row">
-            <label class="field">Açılış <input type="time" id="hoursStart"></label>
-            <label class="field">Kapanış <input type="time" id="hoursEnd"></label>
+        <details class="sect">
+          <summary><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-globe"/></svg></span><span class="t">Web sitesi ve ürünler<small>Botun fiyat ve stok için baktığı site</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <div class="row">
+              <label class="field">Site türü
+                <select id="siteType">
+                  <option value="none">Web sitesi yok</option>
+                  <option value="woocommerce">WooCommerce (WordPress)</option>
+                  <option value="shopify">Shopify</option>
+                  <option value="generic">Diğer (site sayfalarını oku)</option>
+                </select>
+              </label>
+              <label class="field">Site adresi
+                <input type="text" id="siteUrl" placeholder="https://magazam.com" inputmode="url">
+              </label>
+            </div>
+            <div id="wcFields" class="hidden">
+              <p class="hint" style="margin-top:12px">API anahtarı isteğe bağlıdır; boşsa mağazanın herkese açık ürün verisi kullanılır.</p>
+              <div class="row">
+                <label class="field">Consumer key <input type="text" id="wcKey" placeholder="ck_…" autocomplete="off"></label>
+                <label class="field">Consumer secret <input type="password" id="wcSecret" autocomplete="new-password"></label>
+              </div>
+              <label class="row-sw"><span class="t">Siparişi sitede de oluştur<small>Anahtar "Okuma/Yazma" yetkili olmalı</small></span><input type="checkbox" class="sw" id="createOrders"></label>
+            </div>
+            <div id="genericFields" class="hidden">
+              <label class="field">Arama adresi şablonu (isteğe bağlı)
+                <span class="note">Sitende arama yap, adresi kopyala, aradığın kelimenin yerine {q} yaz.</span>
+                <input type="text" id="searchUrl">
+              </label>
+            </div>
+            <div class="send" id="siteTest">
+              <input type="text" id="testQuery" placeholder="Dene: bir ürün adı yaz" aria-label="Deneme araması">
+              <button class="btn ghost" id="testProductBtn" type="button">Dene</button>
+            </div>
+            <pre id="testResult" class="hidden"></pre>
+            <label class="row-sw" style="margin-top:8px"><span class="t">Ürün fotoğrafını gönder</span><input type="checkbox" class="sw" id="sendImages"></label>
+            <label class="row-sw"><span class="t">Müşterinin fotoğraflarını anla<small>Ürün fotoğrafı, dekont</small></span><input type="checkbox" class="sw" id="vision"></label>
+            <label class="row-sw"><span class="t">Özellik sorularında internette ara<small>Renk, hafıza, teknik özellik. Fiyat yalnızca sitenden alınır</small></span><input type="checkbox" class="sw" id="webSearch"></label>
           </div>
-          <div class="days" id="hoursDays" role="group" aria-label="Çalışılan günler"></div>
-          <label class="field">Mesai dışında
-            <select id="hoursMode">
-              <option value="note">Bot cevap versin, mesai dışı olduğunu da belirtsin (önerilen)</option>
-              <option value="message">Yalnızca aşağıdaki mesajı göndersin</option>
-            </select>
-          </label>
-          <label class="field">Mesai dışı mesajı
-            <textarea id="hoursMessage" style="min-height:70px"></textarea>
-          </label>
-        </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-tag"/></svg></span><span class="t">Rakipler ve fiyat takibi<small>Rakip mağazaların fiyatlarını tara</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="row-sw"><span class="t">Müşteri fiyat sorduğunda rakip fiyatlarını bana gönder<small>"Bizde şu kadar, rakipte şu kadar" diye WhatsApp'tan bildirir</small></span><input type="checkbox" class="sw" id="priceWatch"></label>
+            <label class="field">Rakip mağazaların siteleri
+              <span class="note">Yakınındaki mağazalar dahil, her satıra bir adres (en fazla 5).</span>
+              <textarea id="competitors" style="min-height:76px" placeholder="rakipmagaza.com&#10;yakindakimagaza.com.tr"></textarea>
+            </label>
+            <label class="field">Konumun (şehir / ilçe)
+              <span class="note">Yakındaki mağazaları internette aramak için. Ücretsiz Gemini'de internet araması çalışmayabilir; en sağlam yol sitelerini yukarıya yazmaktır.</span>
+              <input type="text" id="location" maxlength="80" placeholder="Örn. Lefkoşa">
+            </label>
+            <label class="field">Günlük sunumda rakip fiyatına bakılacak ürünler
+              <span class="note">Virgülle ayır, en fazla 3.</span>
+              <input type="text" id="competitorWatch" placeholder="iPhone 16 128 GB, Samsung Galaxy S25">
+            </label>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-mic"/></svg></span><span class="t">Sesli asistan<small>Sesli mesajla yönet, sesli cevap al</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <p class="hint">Kendi numarana ("Kendine mesaj") sesli mesaj gönder: "Bugün işler nasıl?", "Ahmet'i aramamı hatırlat", "Rakipte iPhone 16 kaç para?"</p>
+            <label class="row-sw"><span class="t">Sesli mesajları dinle<small>Benim komutlarım ve müşterilerin sesli mesajları</small></span><input type="checkbox" class="sw" id="vaEnabled"></label>
+            <div class="row">
+              <label class="field">Sesli cevap
+                <select id="vaReply">
+                  <option value="sahip">Yalnızca bana</option>
+                  <option value="herkes">Sesli yazan müşterilere de</option>
+                  <option value="kapali">Kapalı (yalnızca yazı)</option>
+                </select>
+              </label>
+              <label class="field">Asistanın sesi <select id="vaVoice"></select></label>
+            </div>
+            <p class="meta" id="vaStatus" role="status" style="margin:12px 0 0"></p>
+            <details class="more">
+              <summary>Ayrı ses servisi kullan</summary>
+              <label class="row-sw"><span class="t">Sesli mesajları Groq / OpenAI ile yazıya çevir<small>Gemini anahtarın varsa gerekmez</small></span><input type="checkbox" class="sw" id="voiceEnabled"></label>
+              <div class="row" id="voiceFields">
+                <label class="field">Ses servisi
+                  <select id="voiceProvider">
+                    <option value="groq">Groq (console.groq.com)</option>
+                    <option value="openai">OpenAI (platform.openai.com)</option>
+                  </select>
+                </label>
+                <label class="field">API anahtarı
+                  <input type="password" id="voiceKey" autocomplete="new-password">
+                </label>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-people"/></svg></span><span class="t">Kimlere cevap verilsin?<small>İzinli kişiler, cevap verilmeyecekler</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Cevap verilecek kişiler
+              <select id="replyMode">
+                <option value="herkes">Herkese cevap ver</option>
+                <option value="izinli">Yalnızca izin verdiğim numaralara</option>
+              </select>
+            </label>
+            <label class="field" id="allowField">İzin verdiğim numaralar
+              <span class="note">Her satıra bir numara (ülke koduyla), istersen yanına adını yaz. WhatsApp'tan: "bot 905331234567 numarasına izin ver".</span>
+              <textarea id="allowNumbers" style="min-height:90px" placeholder="905331234567 Ahmet&#10;905421234567 Ayşe"></textarea>
+            </label>
+            <label class="field">Cevap verilmeyecek numaralar
+              <span class="note">Aile, arkadaş gibi; virgül veya satırla ayır.</span>
+              <textarea id="ignoreNumbers" style="min-height:64px" placeholder="905xxxxxxxxx, 905yyyyyyyyy"></textarea>
+            </label>
+            <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
+              <span class="note">0 = hiç bekleme.</span>
+              <input type="number" id="pauseAfterHumanMinutes" min="0" max="1440" inputmode="numeric">
+            </label>
+            <label class="row-sw"><span class="t">Grup mesajlarına da cevap ver<small>Önerilmez</small></span><input type="checkbox" class="sw" id="replyInGroups"></label>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#ff3b30"><svg class="icon"><use href="#i-bell"/></svg></span><span class="t">Bildirimler ve hatırlatmalar<small>Sipariş bildirimi, günlük sunum, saat</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Bildirim numaran (ülke koduyla)
+              <span class="note">Boş bırakırsan bildirimler kendi numarana ("Kendine mesaj") gelir.</span>
+              <input type="text" id="ownerNumber" placeholder="905xxxxxxxxx" inputmode="tel">
+            </label>
+            <label class="row-sw"><span class="t">Yeni siparişi bana bildir</span><input type="checkbox" class="sw" id="notifyOwner"></label>
+            <label class="row-sw"><span class="t">Sipariş durumunu müşteriye bildir<small>Onay, kargo, ödeme alındı</small></span><input type="checkbox" class="sw" id="notifyCustomer"></label>
+            <label class="row-sw"><span class="t">Onaylamadığım siparişi hatırlat</span><input type="checkbox" class="sw" id="remindEnabled"></label>
+            <label class="field">Kaç saat sonra hatırlatsın? <input type="number" id="remindHours" min="1" max="48" inputmode="numeric"></label>
+            <label class="row-sw"><span class="t">Günlük sunum gönder<small>İşler nasıl gitti, bekleyen işler, öneriler</small></span><input type="checkbox" class="sw" id="summaryEnabled"></label>
+            <label class="row-sw"><span class="t">Sunumu asistan anlatsın<small>Yazılı ve sesli; kapalıysa kısa sayı özeti gider</small></span><input type="checkbox" class="sw" id="summaryPresentation"></label>
+            <div class="row">
+              <label class="field">Sunum saati <input type="time" id="summaryTime"></label>
+              <label class="field">Sabah ajandası saati <input type="time" id="briefTime"></label>
+            </div>
+            <label class="row-sw"><span class="t">Sabah ajandası gönder<small>Günün hatırlatmaları ve bekleyen işler</small></span><input type="checkbox" class="sw" id="briefEnabled"></label>
+            <label class="field">Saat dilimi
+              <span class="note">Botun saati şu an: <b id="botTime">—</b></span>
+              <select id="timezone">
+                <option value="">Sunucunun saati (değiştirme)</option>
+                <option value="Europe/Istanbul">Türkiye</option>
+                <option value="Asia/Nicosia">Kıbrıs</option>
+                <option value="Europe/Berlin">Almanya / Orta Avrupa</option>
+                <option value="Europe/Amsterdam">Hollanda</option>
+                <option value="Europe/London">İngiltere</option>
+                <option value="Asia/Baku">Azerbaycan</option>
+                <option value="Asia/Dubai">BAE</option>
+              </select>
+            </label>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#5ac8fa"><svg class="icon"><use href="#i-clock"/></svg></span><span class="t">Çalışma saatleri<small>Mesai dışında botun davranışı</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="row-sw"><span class="t">Çalışma saatlerini kullan</span><input type="checkbox" class="sw" id="hoursEnabled"></label>
+            <div id="hoursFields">
+              <div class="row">
+                <label class="field">Açılış <input type="time" id="hoursStart"></label>
+                <label class="field">Kapanış <input type="time" id="hoursEnd"></label>
+              </div>
+              <div class="days" id="hoursDays" role="group" aria-label="Çalışılan günler"></div>
+              <label class="field">Mesai dışında
+                <select id="hoursMode">
+                  <option value="note">Bot cevap versin, mesai dışı olduğunu belirtsin</option>
+                  <option value="message">Yalnızca aşağıdaki mesajı göndersin</option>
+                </select>
+              </label>
+              <label class="field">Mesai dışı mesajı
+                <textarea id="hoursMessage" style="min-height:70px"></textarea>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#30b0c7"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Ödeme ve müşteri takibi<small>IBAN, sipariş vermeyene hatırlatma</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Ödeme bilgileri (IBAN vb.)
+              <span class="note">Müşteri havale/EFT isterse bot bunu paylaşır; dekont gelince sana haber verir.</span>
+              <textarea id="paymentInfo" style="min-height:76px" placeholder="Banka: …&#10;IBAN: TR…&#10;Alıcı: …"></textarea>
+            </label>
+            <label class="row-sw"><span class="t">Ürün sorup sipariş vermeyene bir kez yaz<small>Yalnızca gündüz ve mesai içinde</small></span><input type="checkbox" class="sw" id="followEnabled"></label>
+            <div id="followFields">
+              <label class="field">Kaç saat sonra? <input type="number" id="followHours" min="1" max="72" inputmode="numeric"></label>
+              <label class="field">Mesaj <textarea id="followMessage" style="min-height:60px"></textarea></label>
+            </div>
+          </div>
+        </details>
+
+        <details class="sect">
+          <summary><span class="tile" style="--c:#af52de"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Yapay zekâ<small>Gemini ya da Claude, API anahtarı</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Hangi yapay zekâ kullanılsın?
+              <select id="aiProvider">
+                <option value="claude">Claude (Anthropic) — ücretli</option>
+                <option value="gemini">Gemini (Google) — ücretsiz kullanım hakkı var</option>
+              </select>
+            </label>
+            <div id="geminiFields">
+              <label class="field">Gemini API anahtarı
+                <span class="note">Ücretsiz anahtar: aistudio.google.com → "Get API key". <span id="geminiKeyNote"></span></span>
+                <input type="password" id="geminiKey" autocomplete="new-password" placeholder="Anahtarı buraya yapıştır">
+              </label>
+              <label class="field">Gemini modeli
+                <span class="note">Emin değilsen olduğu gibi bırak.</span>
+                <select id="geminiModel"></select>
+              </label>
+              <div class="send"><button class="btn ghost" type="button" id="geminiList">Anahtarı dene</button> <span class="meta" id="geminiListMsg" role="status"></span></div>
+            </div>
+            <div id="claudeFields">
+              <label class="field">Claude API anahtarı
+                <span class="note" id="apiKeyNote"></span>
+                <input type="password" id="apiKey" autocomplete="new-password" placeholder="sk-ant-…">
+              </label>
+              <div class="row">
+                <label class="field">Model
+                  <select id="aiModel">
+                    <option value="claude-opus-5-6">Claude Opus 5.6 — en yetenekli</option>
+                    <option value="claude-sonnet-5-6">Claude Sonnet 5.6 — dengeli, daha ucuz</option>
+                    <option value="claude-haiku-5-5">Claude Haiku 5.5 — en hızlı ve en ucuz</option>
+                  </select>
+                </label>
+                <label class="field">Düşünme düzeyi
+                  <select id="aiEffort">
+                    <option value="low">Hızlı (önerilen)</option>
+                    <option value="medium">Dengeli</option>
+                    <option value="high">Dikkatli (daha yavaş)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
 
-      <div class="card">
-        <h2>Sesli asistan</h2>
-        <p class="hint">WhatsApp'ta kendi numarana ("Kendine mesaj" sohbeti) sesli mesaj gönder: asistan dinler, isteneni yapar ve sesli cevap verir. Örnek: "Bugün işler nasıl?", "Yarın 10'da Ahmet'i aramamı hatırlat", "Rakipte iPhone 16 kaç para?" Gemini anahtarı gerekir.</p>
-        <label class="check"><input type="checkbox" id="vaEnabled"> Sesli mesajlarımı komut olarak dinle ve müşterilerin sesli mesajlarını anla</label>
-        <div class="row">
-          <label class="field">Sesli cevap
-            <select id="vaReply">
-              <option value="sahip">Yalnızca bana sesli cevap ver</option>
-              <option value="herkes">Sesli yazan müşterilere de sesli cevap ver</option>
-              <option value="kapali">Sesli cevap verme (yalnızca yazı)</option>
-            </select>
-          </label>
-          <label class="field">Asistanın sesi <select id="vaVoice"></select></label>
-        </div>
-        <p class="meta" id="vaStatus" role="status"></p>
+      <div class="list">
+        <button class="linkrow" type="button" data-tab="bilgi"><span class="tile" style="--c:#ffcc00"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Botun öğrendikleri<small>Senin verdiğin cevaplardan öğrenir</small></span><span class="badge hidden" id="learnBadge"></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
       </div>
 
-      <div class="card">
-        <h2>Kimlere cevap verilsin?</h2>
-        <label class="field">Cevap verilecek kişiler
-          <select id="replyMode">
-            <option value="herkes">Herkese cevap ver</option>
-            <option value="izinli">Yalnızca izin verdiğim numaralara cevap ver</option>
-          </select>
-        </label>
-        <label class="field" id="allowField">İzin verdiğim numaralar
-          <span class="note">Her satıra bir numara (ülke koduyla), istersen yanına adını yaz. WhatsApp'tan da ekleyebilirsin: "bot 905331234567 numarasına izin ver".</span>
-          <textarea id="allowNumbers" style="min-height:90px" placeholder="905331234567 Ahmet&#10;905421234567 Ayşe"></textarea>
-        </label>
-      </div>
-
-      <div class="card">
-        <h2>Rakipler</h2>
-        <p class="hint">Rakip mağazaların site adreslerini yaz; asistana "bot rakipte iPhone 16 kaç para" ya da "bot rakipler ne kampanya yapıyor" diye sorabilirsin. Fiyatları senin sitenle karşılaştırır.</p>
-        <label class="field">Rakip siteler <span class="note">Her satıra bir adres, en fazla 5.</span>
-          <textarea id="competitors" style="min-height:70px" placeholder="rakipmagaza.com&#10;digerrakip.com.tr"></textarea>
-        </label>
-        <label class="field">Günlük sunumda rakip fiyatına bakılacak ürünler <span class="note">Virgülle ayır, en fazla 3 ürün. Boş bırakırsan sunumda rakip fiyatı olmaz.</span>
-          <input type="text" id="competitorWatch" placeholder="iPhone 16 128 GB, Samsung Galaxy S25">
-        </label>
-      </div>
-
-      <div class="card">
-        <h2>Sipariş bildirimi</h2>
-        <p class="hint">Yeni sipariş geldiğinde ya da müşteri yetkili istediğinde bu numaraya WhatsApp mesajı gönderilir. Boş bırakırsan bildirimler botun bağlı olduğu kendi numarana ("Kendine mesaj" sohbeti) gelir.</p>
-        <label class="field">Bildirim numaran (ülke koduyla)
-          <input type="text" id="ownerNumber" placeholder="905xxxxxxxxx" inputmode="tel">
-        </label>
-        <label class="check"><input type="checkbox" id="notifyOwner"> Yeni kayıtlarda bana WhatsApp'tan bildir</label>
-        <label class="check"><input type="checkbox" id="notifyCustomer"> Sipariş durumunu değiştirdiğimde ya da kargo bilgisi girdiğimde müşteriye WhatsApp'tan haber ver</label>
-        <label class="field">Saat dilimi
-          <span class="note">Çalışma saatleri, hatırlatmalar ve özetler bu saate göre işler. Botun saati şu an: <b id="botTime">—</b></span>
-          <select id="timezone">
-            <option value="">Sunucunun saati (değiştirme)</option>
-            <option value="Europe/Istanbul">Türkiye</option>
-            <option value="Asia/Nicosia">Kıbrıs</option>
-            <option value="Europe/Berlin">Almanya / Orta Avrupa</option>
-            <option value="Europe/Amsterdam">Hollanda</option>
-            <option value="Europe/London">İngiltere</option>
-            <option value="Asia/Baku">Azerbaycan</option>
-            <option value="Asia/Dubai">BAE</option>
-          </select>
-        </label>
-        <div class="row">
-          <label class="check" style="align-self:center"><input type="checkbox" id="briefEnabled"> Her sabah bana günün ajandasını gönder</label>
-          <label class="field">Sabah saati <input type="time" id="briefTime"></label>
-        </div>
-        <div class="row">
-          <label class="check" style="align-self:center"><input type="checkbox" id="remindEnabled"> Onaylamadığım siparişi bana tekrar hatırlat</label>
-          <label class="field">Kaç saat sonra? <input type="number" id="remindHours" min="1" max="48"></label>
-        </div>
-        <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük sunum gönder (işler nasıl gitti, bekleyen işler, öneriler)</label>
-        <label class="check"><input type="checkbox" id="summaryPresentation"> <span>Sunumu asistan anlatsın, sesli de göndersin <span class="meta">(kapalıysa kısa sayı özeti gider)</span></span></label>
-        <div class="row">
-          <label class="field">Özet saati <input type="time" id="summaryTime"></label>
-          <div style="align-self:end;margin-bottom:14px"><button class="btn ghost" type="button" id="summaryNow">Sunumu şimdi gönder</button> <span class="meta" id="summaryNote" role="status"></span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Ödeme ve takip</h2>
-        <label class="field">Ödeme bilgileri (IBAN vb.)
-          <span class="note">Müşteri havale/EFT ile ödemek isterse bot bunu paylaşır. Müşteri dekont gönderince bot sana haber verir; ödemeyi sen onaylarsın.</span>
-          <textarea id="paymentInfo" style="min-height:70px" placeholder="Banka: …&#10;IBAN: TR…&#10;Alıcı: …&#10;Açıklamaya sipariş numarasını yazın."></textarea>
-        </label>
-        <label class="check"><input type="checkbox" id="followEnabled"> <span>Ürün sorup sipariş vermeyen müşteriye bir kez hatırlatma mesajı gönder <span class="meta">(yalnızca gündüz ve mesai içinde, her müşteriye bir kez)</span></span></label>
-        <div id="followFields">
-          <label class="field">Kaç saat sonra? <input type="number" id="followHours" min="1" max="72"></label>
-          <label class="field">Hatırlatma mesajı <textarea id="followMessage" style="min-height:60px"></textarea></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Davranış</h2>
-        <p class="hint">WhatsApp'tan yönetim: kendi numarana ("Kendine mesaj" sohbeti) <b>bot</b> diye başlayan bir mesaj yaz ya da sesli mesaj gönder. Örnek: "bot bugünkü siparişler", "bot 1005'i onayla", "bot sunum yap", "bot rakipte iPhone 16 kaç para".</p>
-        <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
-          <span class="note">Telefonundan bir müşteriye kendin cevap yazarsan bot o sohbette bu süre boyunca susar. 0 = hiç bekleme.</span>
-          <input type="number" id="pauseAfterHumanMinutes" min="0" max="1440">
-        </label>
-        <label class="field">Cevap verilmeyecek numaralar
-          <span class="note">Aile, arkadaş gibi botun cevap vermesini istemediğin numaralar; virgül veya satırla ayır.</span>
-          <textarea id="ignoreNumbers" style="min-height:64px" placeholder="905xxxxxxxxx, 905yyyyyyyyy"></textarea>
-        </label>
-        <label class="check"><input type="checkbox" id="webSearch"> <span>Renk, hafıza, teknik özellik sorularında internette ara <span class="meta">(fiyat ve stok yalnızca senin yazdığın siteden alınır)</span></span></label>
-        <label class="check"><input type="checkbox" id="replyInGroups"> Grup mesajlarına da cevap ver (önerilmez)</label>
-      </div>
-
-      <div class="card">
-        <h2>Yapay zekâ</h2>
-        <label class="field">Hangi yapay zekâ kullanılsın?
-          <select id="aiProvider">
-            <option value="claude">Claude (Anthropic) — ücretli</option>
-            <option value="gemini">Gemini (Google) — ücretsiz kullanım hakkı var</option>
-          </select>
-        </label>
-        <div id="geminiFields">
-          <p class="hint">Ücretsiz anahtar: aistudio.google.com → "Get API key" → anahtarı kopyalayıp buraya yapıştır. Ücretsiz kullanımın dakikalık ve günlük istek sınırı vardır; sınır dolunca bot bir süre cevap veremez.</p>
-          <label class="field">Gemini API anahtarı
-            <span class="note" id="geminiKeyNote"></span>
-            <input type="password" id="geminiKey" autocomplete="new-password" placeholder="Anahtarı buraya yapıştır">
-          </label>
-          <label class="field">Gemini modeli
-            <span class="note">Emin değilsen olduğu gibi bırak. Anahtarı kaydettikten sonra "Modelleri getir" ile hesabının kullanabildiği modelleri görebilirsin.</span>
-            <select id="geminiModel"></select>
-          </label>
-          <button class="btn ghost" type="button" id="geminiList">Modelleri getir / anahtarı dene</button>
-          <span class="meta" id="geminiListMsg" role="status"></span>
-        </div>
-        <div id="claudeFields">
-        <p class="hint">Kullanım ücreti Anthropic hesabından (platform.claude.com) tahsil edilir.</p>
-        <label class="field">Claude API anahtarı
-          <span class="note" id="apiKeyNote"></span>
-          <input type="password" id="apiKey" autocomplete="new-password" placeholder="sk-ant-…">
-        </label>
-        <div class="row">
-          <label class="field">Model
-            <select id="aiModel">
-              <option value="claude-opus-5-6">Claude Opus 5.6 — en yetenekli</option>
-              <option value="claude-sonnet-5-6">Claude Sonnet 5.6 — dengeli, daha ucuz</option>
-              <option value="claude-haiku-5-5">Claude Haiku 5.5 — en hızlı ve en ucuz</option>
-            </select>
-          </label>
-          <label class="field">Düşünme düzeyi
-            <select id="aiEffort">
-              <option value="low">Hızlı (önerilen)</option>
-              <option value="medium">Dengeli</option>
-              <option value="high">Dikkatli (daha yavaş)</option>
-            </select>
-          </label>
-        </div>
-        </div>
-      </div>
-
-      <div class="savebar">
-        <button class="btn" id="saveBtn">Ayarları kaydet</button>
-        <span class="saved hidden" id="savedMsg" role="status">Kaydedildi ✓</span>
+      <div class="foot">
+        <button class="btn danger hidden" id="logoutBtn" type="button">WhatsApp oturumunu kapat / numara değiştir</button>
+        <button class="btn ghost hidden" id="panelLogout" type="button">Panelden çık</button>
+        <span id="versionText"></span>
       </div>
     </section>
 
     <!-- AJANDA -->
     <section id="tab-ajanda" class="hidden">
       <h1>Ajanda</h1>
-      <p class="sub">Hatırlatmalar zamanı gelince WhatsApp'tan sana (ya da söz verilen müşteriye) gönderilir. Botun saati: <b id="agendaNow"></b></p>
+      <p class="sub">Zamanı gelince WhatsApp'tan hatırlatılır. Botun saati: <b id="agendaNow"></b></p>
       <div class="card">
         <h2>Hatırlatma ekle</h2>
-        <div class="row">
-          <label class="field">Ne zaman? <input type="datetime-local" id="agendaWhen"></label>
-          <label class="field">Ne hatırlatılsın? <input type="text" id="agendaText" placeholder="Örn. Ahmet Bey'i ara, teklif gönder"></label>
-        </div>
-        <button class="btn" id="agendaAdd" type="button">Ekle</button> <span class="meta" id="agendaMsg" role="status"></span>
-        <p class="hint" style="margin-top:10px">WhatsApp'tan da kurabilirsin: kendi numarana "bot yarın 10'da Ahmet'i aramamı hatırlat" yaz.</p>
+        <label class="field">Ne hatırlatılsın? <input type="text" id="agendaText" placeholder="Örn. Ahmet Bey'i ara, teklif gönder"></label>
+        <label class="field">Ne zaman? <span class="note">Boş bırakırsan bir saat sonra hatırlatır.</span><input type="datetime-local" id="agendaWhen"></label>
+        <div class="send"><button class="btn" id="agendaAdd" type="button">Ekle</button> <span class="meta" id="agendaMsg" role="status"></span></div>
+        <p class="meta" style="margin:12px 0 0">WhatsApp'tan da kurabilirsin: kendi numarana "bot Ahmet'i aramamı hatırlat" yaz.</p>
       </div>
       <div class="card"><h2>Bekleyen hatırlatmalar</h2><div id="agendaReminders"></div></div>
       <div class="card">
         <h2>Ürün bekleyen müşteriler</h2>
-        <p class="hint">Ürün gelince kendi numarana "bot iPhone 16 geldi, bekleyenlere haber ver" yaz; bot hepsine mesaj atar.</p>
+        <p class="hint">Ürün gelince "bot iPhone 16 geldi, bekleyenlere haber ver" yaz; bot hepsine mesaj atar.</p>
         <div id="agendaWaiting"></div>
       </div>
       <div class="card"><h2>Son tamamlananlar</h2><div id="agendaDone"></div></div>
@@ -524,13 +644,14 @@
 
     <!-- OGRENDIKLERI -->
     <section id="tab-bilgi" class="hidden">
+      <button class="back" type="button" data-tab="ayarlar">Ayarlar</button>
       <h1>Botun öğrendikleri</h1>
-      <p class="sub">Müşteriye kendin cevap yazdığında soru ve cevabın buraya düşer. Onayladıkların bota öğretilir; benzer soruda bot aynı cevabı verir.</p>
+      <p class="sub">Müşteriye kendin cevap yazdığında soru ve cevabın buraya düşer. Onayladıkların bota öğretilir.</p>
       <div class="card">
         <h2>Elle ekle</h2>
         <label class="field">Soru <input type="text" id="learnQ" placeholder="Örn. Kapıda kartla ödeme var mı?"></label>
         <label class="field">Cevap <textarea id="learnA" style="min-height:70px" placeholder="Örn. Evet, kapıda kredi kartıyla ödeyebilirsiniz."></textarea></label>
-        <button class="btn" id="learnAdd">Ekle</button>
+        <div class="send"><button class="btn" id="learnAdd" type="button">Ekle</button></div>
       </div>
       <div class="card">
         <h2>Onay bekleyenler</h2>
@@ -553,8 +674,9 @@
 
     <!-- TEST -->
     <section id="tab-test" class="hidden">
-      <h1>Test sohbeti</h1>
-      <p class="sub">WhatsApp'a mesaj atmadan botu burada dene. Müşteri gibi yaz; bot kayıtlı ayarlarla cevap verir.</p>
+      <button class="back" type="button" data-tab="durum">Ana sayfa</button>
+      <h1>Botu dene</h1>
+      <p class="sub">WhatsApp'a mesaj atmadan müşteri gibi yaz; bot kayıtlı ayarlarla cevap verir.</p>
       <div class="card">
         <div class="chat" id="chat" aria-live="polite"></div>
         <form class="send" id="chatForm">
@@ -586,15 +708,28 @@ const el = (tag, props = {}, ...children) => {
 
 // ---------- Sekmeler ----------
 let currentTab = "durum";
-document.querySelectorAll("nav button").forEach((btn) => btn.addEventListener("click", () => {
-  currentTab = btn.dataset.tab;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === btn));
-  document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + currentTab));
-  if (currentTab === "siparisler") loadOrders();
-  if (currentTab === "sohbetler") loadChats();
-  if (currentTab === "bilgi") loadLearned();
-  if (currentTab === "ajanda") loadAgenda();
-}));
+const TAB_PARENT = { bilgi: "ayarlar", test: "durum" }; // alt sayfalar: alt cubukta ust sekmesi secili kalir
+function showTab(name) {
+  currentTab = name;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (TAB_PARENT[name] || name)));
+  document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + name));
+  window.scrollTo(0, 0);
+  if (name === "siparisler") loadOrders();
+  if (name === "sohbetler") loadChats();
+  if (name === "bilgi") loadLearned();
+  if (name === "ajanda") loadAgenda();
+}
+document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
+
+let toastTimer = null;
+function toast(text, bad = false) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.toggle("bad", bad);
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), bad ? 4500 : 1500);
+}
 
 // ---------- Durum ----------
 const CONN = {
@@ -645,6 +780,7 @@ async function refreshStatus() {
   $("pairResult").classList.toggle("hidden", !st.pairingCode);
   $("pairCode").textContent = st.pairingCode || "";
   if (ok && st.withinHours === false) $("connText").textContent += " Şu an mesai dışı.";
+  renderPower(st.botEnabled, ok);
   if (currentTab === "sohbetler") loadChats().catch(() => {});
   if (document.activeElement !== $("botEnabled")) $("botEnabled").checked = st.botEnabled;
   $("orderBadge").textContent = st.newOrders;
@@ -657,7 +793,18 @@ async function refreshStatus() {
       el("time", { textContent: new Date(l.ts).toLocaleTimeString("tr-TR") }), el("span", { textContent: l.text }))
   ) : [el("li", {}, el("span", { textContent: "Henüz hareket yok." }))]));
 }
-$("botEnabled").addEventListener("change", async (e) => { await api("/api/settings", { botEnabled: e.target.checked }); refreshStatus(); });
+let lastConnected = false;
+function renderPower(enabled, connected = lastConnected) {
+  lastConnected = connected;
+  $("powerTitle").textContent = !enabled ? "Bot kapalı" : connected ? "Bot açık" : "Bağlantı bekleniyor";
+  $("hero").classList.toggle("off", !enabled || !connected);
+}
+$("botEnabled").addEventListener("change", async (e) => {
+  renderPower(e.target.checked);
+  await api("/api/settings", { botEnabled: e.target.checked });
+  toast(e.target.checked ? "Bot açıldı" : "Bot kapatıldı");
+  refreshStatus();
+});
 $("logoutBtn").addEventListener("click", async () => {
   if (!confirm("WhatsApp oturumu kapatılsın mı? Yeniden bağlanmak için QR kodu tekrar okutman gerekir.")) return;
   await api("/api/logout", {}); refreshStatus();
@@ -776,7 +923,7 @@ async function loadAgenda() {
 }
 $("agendaAdd").addEventListener("click", async () => {
   const when = $("agendaWhen").value, text = $("agendaText").value.trim();
-  if (!when || !text) { $("agendaMsg").textContent = "Zamanı ve metni doldur."; return; }
+  if (!text) { $("agendaMsg").textContent = "Ne hatırlatılacağını yaz."; return; }
   const r = await fetch("/api/agenda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ when, text }) }).then((x) => x.json());
   $("agendaMsg").textContent = r.error || "Eklendi ✓";
   if (!r.error) { $("agendaText").value = ""; loadAgenda(); }
@@ -880,10 +1027,11 @@ $("followEnabled").addEventListener("change", toggleExtraFields);
 $("hoursEnabled").addEventListener("change", toggleExtraFields);
 $("summaryNow").addEventListener("click", async () => {
   $("summaryNow").disabled = true;
+  $("summaryNote").textContent = "Hazırlanıyor…";
   try {
     await save();
     const r = await api("/api/summary-now", {});
-    $("summaryNote").textContent = r.sent ? "Gönderildi ✓" : "Gönderilemedi: WhatsApp bağlı olmalı ve bildirim numarası yazılı olmalı.";
+    $("summaryNote").textContent = r.sent ? "Gönderildi ✓ WhatsApp'ına bak." : "Gönderilemedi: WhatsApp bağlı olmalı.";
   } catch (e) { $("summaryNote").textContent = "Hata: " + e.message; }
   $("summaryNow").disabled = false;
 });
@@ -915,6 +1063,7 @@ function fillSettings(s) {
   $("remindEnabled").checked = s.orderReminder.enabled; $("remindHours").value = s.orderReminder.hours;
   $("replyMode").value = s.replyMode; $("allowNumbers").value = s.allowNumbers;
   $("competitors").value = s.competitors; $("competitorWatch").value = s.competitorWatch;
+  $("priceWatch").checked = s.priceWatch; $("location").value = s.location;
   $("vaEnabled").checked = s.voiceAssistant.enabled; $("vaReply").value = s.voiceAssistant.reply;
   $("vaVoice").dataset.value = s.voiceAssistant.voice; $("vaVoice").value = s.voiceAssistant.voice; loadVoiceStatus();
   $("webSearch").checked = s.webSearch; $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
@@ -927,6 +1076,7 @@ function fillSettings(s) {
   if (![...$("aiModel").options].some((o) => o.value === s.ai.model)) $("aiModel").add(new Option(s.ai.model, s.ai.model));
   $("aiModel").value = s.ai.model; $("aiEffort").value = s.ai.effort;
   toggleSiteFields();
+  syncQuick();
 }
 function readSettings() {
   return {
@@ -946,6 +1096,7 @@ function readSettings() {
     orderReminder: { enabled: $("remindEnabled").checked, hours: Number($("remindHours").value) },
     replyMode: $("replyMode").value, allowNumbers: $("allowNumbers").value,
     competitors: $("competitors").value, competitorWatch: $("competitorWatch").value,
+    priceWatch: $("priceWatch").checked, location: $("location").value,
     voiceAssistant: { enabled: $("vaEnabled").checked, reply: $("vaReply").value, voice: $("vaVoice").value || $("vaVoice").dataset.value },
     assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
@@ -955,15 +1106,56 @@ function readSettings() {
       provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value },
   };
 }
-async function save() {
-  $("saveBtn").disabled = true;
-  try {
-    fillSettings(await api("/api/settings", readSettings()));
-    $("savedMsg").classList.remove("hidden");
-    setTimeout(() => $("savedMsg").classList.add("hidden"), 2500);
-  } finally { $("saveBtn").disabled = false; }
+// Kaydet dugmesi yok: her degisiklik kendiliginden kaydedilir.
+let saveTimer = null, saving = false, saveAgain = false;
+function afterSave(s) {
+  // Yazilmakta olan alanlara dokunulmaz; yalnizca kaydedilen gizli anahtarlar temizlenir
+  const secret = (id, isSet, text) => { if (isSet && document.activeElement !== $(id)) { $(id).value = ""; $(id).placeholder = text; } };
+  secret("geminiKey", s.ai.geminiKeySet, "Kayıtlı (değiştirmek için yenisini yapıştır)");
+  secret("apiKey", s.ai.apiKeySet, "Kayıtlı (değiştirmek için yenisini yaz)");
+  secret("wcSecret", s.site.wcSecretSet, "Kayıtlı (değiştirmek için yaz)");
+  secret("voiceKey", s.voice.apiKeySet, "Kayıtlı (değiştirmek için yenisini yaz)");
+  loadVoiceStatus();
 }
-$("saveBtn").addEventListener("click", save);
+async function save() {
+  clearTimeout(saveTimer);
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  try {
+    const s = await api("/api/settings", readSettings());
+    if (s.error) throw new Error(s.error);
+    afterSave(s);
+    toast("Kaydedildi");
+  } catch (e) {
+    toast("Kaydedilemedi: " + e.message, true);
+  } finally {
+    saving = false;
+    if (saveAgain) { saveAgain = false; save(); }
+  }
+}
+const autoSave = (delay = 400) => { clearTimeout(saveTimer); saveTimer = setTimeout(save, delay); };
+// Ana sayfadaki hizli anahtarlar ayarlardaki karsiliklarini degistirir
+const quickTarget = (q) => $(q.dataset.quick);
+function syncQuick() {
+  document.querySelectorAll("[data-quick]").forEach((q) => {
+    const t = quickTarget(q);
+    q.checked = t.type === "checkbox" ? t.checked : t.value === q.dataset.on;
+  });
+}
+document.querySelectorAll("[data-quick]").forEach((q) => q.addEventListener("change", () => {
+  const t = quickTarget(q);
+  if (t.type === "checkbox") t.checked = q.checked; else t.value = q.checked ? q.dataset.on : q.dataset.off;
+  toggleExtraFields();
+  autoSave(0);
+}));
+$("tab-ayarlar").addEventListener("change", (e) => {
+  if (e.target.id === "testQuery") return;
+  toggleExtraFields(); syncQuick(); autoSave();
+});
+$("tab-ayarlar").addEventListener("input", (e) => {
+  // Yazi alanlari: yazma durunca kaydet (gizli anahtarlar alandan cikinca kaydedilir)
+  if (e.target.matches("input[type=text], input[type=number], textarea") && e.target.id !== "testQuery") autoSave(1500);
+});
 $("testProductBtn").addEventListener("click", async () => {
   const query = $("testQuery").value.trim();
   if (!query) return $("testQuery").focus();
@@ -1044,6 +1236,7 @@ $("chatReset").addEventListener("click", async () => { await api("/api/test-chat
   $("types").replaceChildren(...presets.map((p) => el("label", {}, el("input", { type: "radio", name: "businessType", value: p.key }), p.label)));
   fillSettings(await api("/api/settings"));
   refreshStatus();
+  loadLearned().catch(() => {});
   setInterval(refreshStatus, 3000);
 })();
 </script>

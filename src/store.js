@@ -56,6 +56,8 @@ export const DEFAULT_SETTINGS = {
   // Sesli asistan: sahibin sesli mesaji komut sayilir; reply: kapali | sahip | herkes (sesli mesaja sesli cevap)
   voiceAssistant: { enabled: true, reply: "sahip", voice: "Charon" },
   competitors: "", // rakip siteler (satir basina bir adres)
+  priceWatch: true, // musteri urun/fiyat sordugunda rakip fiyatlarini sahibine gonder
+  location: "", // isletmenin konumu (sehir/ilce): yakindaki magazalarin fiyat aramasi icin
   competitorWatch: "", // gunluk sunumda rakip fiyati bakilacak urunler (virgulle)
   pauseAfterHumanMinutes: 30,
   historyLimit: 20,

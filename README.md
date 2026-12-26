@@ -34,6 +34,8 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Rakip araştırması**: ayarlara yazılan rakip sitelerde ürün arar, fiyatı kendi sitenle karşılaştırır ("bot rakipte iPhone 16 kaç para").
 - **İzinli kişiler**: istersen bot yalnızca izin verdiğin numaralara cevap verir.
 - **Sipariş hatırlatma**: onaylanmayan siparişi belirlediğin süre sonra sahibine yeniden hatırlatır.
+- **Fiyat takibi**: müşteri bir ürünün fiyatını sorduğunda rakip sitelerdeki fiyatları tarayıp sahibine "bizde şu kadar, rakipte şu kadar" diye bildirir.
+- **Sade panel**: Apple tarzı arayüz; ana sayfadan tek dokunuşla yönetim, ayarlar kendiliğinden kaydedilir, koyu mod desteği.
 - **Sekreter gibi**: asistana ad ve üslup verilir; "yazıyor…" gösterip uzun cevabı birkaç mesaja böler; müşteri hakkında öğrendiklerini kartına not eder.
 - **Ajanda**: müşteri "yarın arayın" derse hatırlatma kurar, zamanı gelince sahibine (ya da söz verilen müşteriye) yazar; "gelince haber verin" diyenleri bekleme listesine alır; isteğe bağlı sabah ajandası.
 - **Sahip komutları**: `bot yarın 10'da Ahmet'i aramamı hatırlat`, `bot Ali'ye siparişin hazır yaz`, `bot iPhone 16 geldi, bekleyenlere haber ver`.

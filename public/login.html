@@ -3,23 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1d2a24">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <title>WhatsApp AI Bot — Giriş</title>
 <style>
+  :root { color-scheme: light dark; --bg: #f2f2f7; --surface: #fff; --fill: #f0f0f5; --ink: #1c1c1e; --ink2: #6c6c70; --blue: #0071e3; --red: #d70015; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #000; --surface: #1c1c1e; --fill: #2c2c2e; --ink: #f5f5f7; --ink2: #a1a1a6; --blue: #0a84ff; --red: #ff453a; } }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #1d2a24; color: #1d2a24; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
-  form { background: #fffdf8; border-radius: 14px; padding: 28px; width: 100%; max-width: 360px; }
-  img { width: 56px; height: 56px; display: block; margin-bottom: 14px; }
-  h1 { font-size: 21px; margin: 0 0 4px; }
-  p { margin: 0 0 18px; color: #6b766f; font-size: 14.5px; }
-  label { font-weight: 600; font-size: 14px; }
-  input { width: 100%; margin: 6px 0 14px; padding: 11px 12px; border: 1px solid #cfc9ba; border-radius: 8px; font: inherit; }
-  button { width: 100%; font: inherit; font-weight: 600; border: 0; background: #0f6b4f; color: #fff; padding: 12px; border-radius: 8px; cursor: pointer; }
-  button:disabled { opacity: .6; }
-  input:focus-visible, button:focus-visible { outline: 2px solid #49b890; outline-offset: 2px; }
-  #error { color: #a3282b; font-size: 14px; min-height: 21px; margin: 10px 0 0; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  form { background: var(--surface); border-radius: 22px; padding: 30px 26px; width: 100%; max-width: 360px; text-align: center; }
+  img { width: 64px; height: 64px; display: block; margin: 0 auto 16px; border-radius: 15px; }
+  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
+  p { margin: 0 0 20px; color: var(--ink2); font-size: 15px; }
+  label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  input { width: 100%; margin: 0 0 12px; padding: 13px 14px; border: 0; border-radius: 12px; background: var(--fill); color: inherit; font: inherit; text-align: center; }
+  button { width: 100%; font: inherit; font-weight: 600; border: 0; background: var(--blue); color: #fff; padding: 13px; border-radius: 12px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  input:focus-visible, button:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
+  #error { color: var(--red); font-size: 14px; min-height: 21px; margin: 12px 0 0; }
 </style>
 </head>
 <body>
@@ -28,7 +31,7 @@
   <h1>WhatsApp AI Bot</h1>
   <p>Yönetim paneline girmek için şifreni yaz.</p>
   <label for="password">Şifre</label>
-  <input type="password" id="password" autocomplete="current-password" required autofocus>
+  <input type="password" id="password" autocomplete="current-password" placeholder="Şifre" required autofocus>
   <button id="submit">Giriş yap</button>
   <p id="error" role="alert"></p>
 </form>

@@ -133,12 +133,13 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
+  if (typeof body.location === "string") patch.location = body.location.replace(/[\n\r"]/g, " ").trim().slice(0, 80);
   if (["herkes", "izinli"].includes(body.replyMode)) patch.replyMode = body.replyMode;
   if (typeof body.allowNumbers === "string") patch.allowNumbers = formatAllowList(parseAllowList(body.allowNumbers.slice(0, 20000)).slice(0, 500));
   if (typeof body.competitors === "string") {

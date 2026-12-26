@@ -77,6 +77,28 @@ async function providerSearch(question) {
   return { kaynak: "Web araması", text };
 }
 
+/**
+ * Bir urunun rakip sitelerdeki ve (konum yaziliysa, hesap destekliyorsa) yakindaki magazalardaki fiyatlarini toplar.
+ * Doner: { rivals, nearby }
+ */
+export async function comparePrices(query) {
+  const location = String(getSettings().location || "").trim();
+  const nearbySearch = async () => {
+    if (!location || Date.now() < searchBlockedUntil) return "";
+    try {
+      const found = await providerSearch(
+        `"${query}" ürününün ${location} bölgesindeki mağazalarda güncel satış fiyatı. En fazla 5 mağaza; her satırda mağaza adı ve fiyat. Yalnızca bulduğun fiyatları yaz, bulamazsan "bulunamadı" yaz.`,
+      );
+      return /bulunamadı/i.test(found.text) && found.text.length < 60 ? "" : found.text;
+    } catch {
+      searchBlockedUntil = Date.now() + 6 * 60 * 60 * 1000;
+      return "";
+    }
+  };
+  const [rivals, nearby] = await Promise.all([competitorSites().length ? searchCompetitors(query) : [], nearbySearch()]);
+  return { rivals, nearby, location };
+}
+
 /** Cihaz/urun bilgisi arar: once saglayicinin aramasi, olmazsa Wikipedia. JSON metni doner. */
 export async function internetSearch(device, question) {
   const query = `${device} ${question}`.trim();
@@ -158,7 +180,7 @@ function buildSystemPrompt(ctx) {
     s.tone === "resmi"
       ? "Resmî ve saygılı bir dil kullan; 'siz' diye hitap et, emoji kullanma."
       : "Sıcak ve doğal bir dil kullan; 'siz' diye hitap et. Yerinde bir emoji kullanabilirsin ama abartma."
-  }\nKalıp cümlelerden kaçın: "Size nasıl yardımcı olabilirim?", "Başka bir sorunuz var mı?" gibi cümleleri mesajların sonuna ekleme. Selama selamla, teşekküre kısa bir karşılıkla cevap ver. Müşterinin adını biliyorsan ara sıra adıyla hitap et. Müşteri sinirli ya da mağdursa önce anladığını göster, sonra çözüm sun. Uzun bir cevabı iki üç ayrı mesaj gibi yazmak istersen bölümlerin arasında boş satır bırak.\nSonra yapılacak bir iş için söz veriyorsan (geri dönmek, aramak, ürün gelince haber vermek) mutlaka aracını kullan: belirli bir zaman varsa hatirlatma_kur, ürün bekleniyorsa haber_listesine_ekle. Araç kullanmadan söz verme.\nMüşteri hakkında ileride işe yarayacak bir şey öğrenirsen (tercih ettiği model, bütçesi, özel bir durumu) musteri_notu aracıyla kısaca kaydet; bunu müşteriye söyleme.`;
+  }\nKalıp cümlelerden kaçın: "Size nasıl yardımcı olabilirim?", "Başka bir sorunuz var mı?" gibi cümleleri mesajların sonuna ekleme. Selama selamla, teşekküre kısa bir karşılıkla cevap ver. Müşterinin adını biliyorsan ara sıra adıyla hitap et. Müşteri sinirli ya da mağdursa önce anladığını göster, sonra çözüm sun. Uzun bir cevabı iki üç ayrı mesaj gibi yazmak istersen bölümlerin arasında boş satır bırak.\nSonra yapılacak bir iş için söz veriyorsan (geri dönmek, aramak, ürün gelince haber vermek) mutlaka aracını kullan: hatirlatma_kur (müşteri saat ya da tarih söylemediyse sen sorma, zaman vermeden kur: gün içinde otomatik hatırlatılır), ürün bekleniyorsa haber_listesine_ekle. Araç kullanmadan söz verme.\nMüşteri hakkında ileride işe yarayacak bir şey öğrenirsen (tercih ettiği model, bütçesi, özel bir durumu) musteri_notu aracıyla kısaca kaydet; bunu müşteriye söyleme.`;
 
   const paymentBlock = s.paymentInfo.trim()
     ? `\n\n# Ödeme bilgileri\n${s.paymentInfo.trim()}\nMüşteri havale/EFT ile ödemek isterse bu bilgileri paylaş. Müşteri ödediğini söylerse ya da dekont gönderirse odeme_bildir aracını çağır ve ödemenin işletme tarafından kontrol edilip onaylanacağını söyle; ödemeyi kendin onaylama.`
@@ -242,7 +264,11 @@ function buildTools(ctx) {
       run: async ({ sorgu }) => {
         if (!ctx.isTest) bumpQuery(sorgu);
         ctx.onInterest?.(); // urun sordu: siparis vermezse takip mesaji icin isaretlenir
-        return searchProducts(String(sorgu || "").slice(0, 120));
+        const query = String(sorgu || "").slice(0, 120);
+        const result = await searchProducts(query);
+        // Rakip fiyatlari arka planda taranip sahibine gonderilir; musteriye verilen cevabi bekletmez
+        if (!ctx.isTest) ctx.onPriceQuery?.({ query, own: result });
+        return result;
       },
     }),
     betaTool({
@@ -412,16 +438,16 @@ function buildTools(ctx) {
     betaTool({
       name: "hatirlatma_kur",
       description:
-        "Belirli bir zamanda yapılacak iş için hatırlatma kurar. kime='isletme': o saatte işletme sahibine hatırlatma gider (müşteri aranmak/dönüş istediğinde). kime='musteri': o saatte bu müşteriye 'mesaj' metni gönderilir (müşteri kendisine hatırlatılmasını istediğinde).",
+        "Sonra yapılacak iş için hatırlatma kurar. kime='isletme': o saatte işletme sahibine hatırlatma gider (müşteri aranmak/dönüş istediğinde). kime='musteri': o saatte bu müşteriye 'mesaj' metni gönderilir (müşteri kendisine hatırlatılmasını istediğinde). Müşteri saat ya da tarih söylemediyse 'zaman' verme ve müşteriye saat sorma: hatırlatma gün içinde (bir saat sonra) otomatik kurulur.",
       inputSchema: {
         type: "object",
         properties: {
-          zaman: { type: "string", description: "Yerel tarih ve saat, YYYY-AA-GGTSS:DD biçiminde, örn. 2026-12-26T15:00" },
+          zaman: { type: "string", description: "İsteğe bağlı. Yalnızca müşteri bir saat/tarih söylediyse: yerel tarih ve saat YYYY-AA-GGTSS:DD (örn. 2026-12-26T15:00) ya da bugün için yalnızca saat SS:DD. Boşsa bir saat sonra." },
           konu: { type: "string", description: "Ne yapılacağı, kısa ve anlaşılır. Örn. 'iPhone 16 Pro fiyatı için aranacak'" },
           kime: { type: "string", enum: ["isletme", "musteri"] },
           mesaj: { type: "string", description: "kime='musteri' ise o saatte müşteriye gönderilecek mesaj" },
         },
-        required: ["zaman", "konu", "kime"],
+        required: ["konu", "kime"],
         additionalProperties: false,
       },
       run: async ({ zaman, konu, kime, mesaj }) => {
@@ -674,6 +700,7 @@ function adminSystemPrompt(ctx) {
     `Sen ${settings.businessName || "işletmenin"} sahibinin kişisel yönetim asistanısın; adın ${name}. Filmlerdeki Jarvis gibi çalışırsın: sakin, kendinden emin, kısa ve net; yeri gelince hafif esprili. Sahibine "efendim" diye hitap et. Sahibi sana WhatsApp'tan yazar ya da sesli mesaj gönderir.`,
     `İsteneni araçlarla yap ve sonucu kısa, net biçimde bildir (markdown başlık ve tablo kullanma; vurgu için *kalın*). Belirsiz bir komutta (hangi kayıt ya da kişi olduğu anlaşılmıyorsa) işlem yapma, kısa bir soru sor. Araçların döndürmediği bir sayıyı, siparişi ya da fiyatı asla uydurma.`,
     `Görevlerin: siparişleri sorgulama ve güncelleme (siparis_listele, siparis_guncelle), botu açıp kapama (bot_ac_kapa), hatırlatma ve ajanda (hatirlatma_kur, ajanda_listele, ajanda_sil), müşteriye mesaj (musteriye_yaz), ürün bekleyenlere haber (bekleyenlere_haber_ver), işlerin durumu ve günlük sunum (is_raporu), otomatik günlük sunumun açılıp kapanması ve saati (gunluk_sunum_ayarla), botun kimlere cevap vereceği (izinli_kisiler), internette bilgi arama (internette_ara)${rivals.length ? ", rakip araştırması (rakip_arastir, rakip_sayfasi_oku)" : ""}.`,
+    `Hatırlatma istendiğinde saat ya da tarih SORMA: sahibi söylemediyse hatirlatma_kur aracını zaman vermeden çağır (iş gün içindedir, bir saat sonra hatırlatılır) ve kurduğun saati söyle. Yalnızca saat söylendiyse bugünün o saati; tarih gerekiyorsa sahibi kendisi söyler.`,
     `"Sunum yap", "işler nasıl", "bugün ne oldu" denirse is_raporu ile verileri al ve anlat: önce özet, sonra bekleyen işler, sonra öneri. "Şu numaraya izin ver / izni kaldır / yalnızca izin verdiklerime cevap ver" denirse izinli_kisiler kullan.`,
     rivals.length
       ? `Rakip siteler: ${rivals.join(", ")}. "Rakipler ne yapıyor", "rakipte şu ürün kaç para" denirse rakip_arastir ile ürünü ara; genel durum için rakip_sayfasi_oku ile ana sayfalarına bak. Fiyatları bizim siteyle karşılaştır ve farkı söyle.`
@@ -789,14 +816,14 @@ export async function generateAdminReply(ctx) {
     }),
     betaTool({
       name: "hatirlatma_kur",
-      description: "İşletme sahibine belirli bir zamanda WhatsApp'tan hatırlatma gönderilmesini sağlar.",
+      description: "İşletme sahibine WhatsApp'tan hatırlatma gönderilmesini sağlar. Sahibi saat ya da tarih söylemediyse 'zaman' verme: hatırlatma gün içinde (bir saat sonra) otomatik kurulur.",
       inputSchema: {
         type: "object",
         properties: {
-          zaman: { type: "string", description: "Yerel tarih ve saat, YYYY-AA-GGTSS:DD biçiminde, örn. 2026-12-26T10:00" },
+          zaman: { type: "string", description: "İsteğe bağlı. Yalnızca sahibi saat/tarih söylediyse: YYYY-AA-GGTSS:DD (örn. 2026-12-26T10:00) ya da bugün için yalnızca saat SS:DD. Boşsa bir saat sonra." },
           konu: { type: "string", description: "Hatırlatılacak iş" },
         },
-        required: ["zaman", "konu"],
+        required: ["konu"],
         additionalProperties: false,
       },
       run: async ({ zaman, konu }) => {

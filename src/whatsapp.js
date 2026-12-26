@@ -32,7 +32,7 @@ import {
   bumpStat,
   dayKey,
 } from "./store.js";
-import { generateReply, generateAdminReply, presentationCommand } from "./ai.js";
+import { generateReply, generateAdminReply, presentationCommand, comparePrices } from "./ai.js";
 import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
 import {
   isWithinHours,
@@ -40,6 +40,7 @@ import {
   isAllowedNumber,
   ordersToRemind,
   buildOrderReminder,
+  formatPriceComparison,
   isSummaryDue,
   statusMessage,
   orderChatId,
@@ -357,6 +358,9 @@ async function runChat(jid) {
           await sendToOwner(formatOrder(order));
         },
         onInterest: () => touchChat(jid, { interestTs: Date.now() }),
+        onPriceQuery: (info) => {
+          watchPrice(info, [c.meta.name, label()].filter(Boolean).join(" · ")).catch((err) => log(`Rakip fiyatları taranamadı: ${err.message}`, "error"));
+        },
         onWaitlist: async (item) => {
           log(`Bekleme listesine eklendi (${label()}): ${item.product}`);
           await sendToOwner(`🔔 *Ürün bekleyen müşteri*\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}\nÜrün: ${item.product}\nGeldiğinde bana "bot ${item.product} geldi, bekleyenlere haber ver" yazabilirsin.`);
@@ -416,6 +420,24 @@ async function runChat(jid) {
     c.running = false;
     sock?.sendPresenceUpdate("paused", jid).catch(() => {});
   }
+}
+
+// Ayni urun icin rakip taramasi alti saatte bir yapilir (sahibi mesaja bogmamak icin)
+const PRICE_WATCH_GAP_MS = 6 * 60 * 60 * 1000;
+const priceWatched = new Map(); // arama -> zaman
+
+/** Musteri bir urun/fiyat sordugunda rakip (ve yakindaki) magaza fiyatlarini tarayip sahibine gonderir. */
+async function watchPrice({ query, own }, customer) {
+  if (!getSettings().priceWatch || !ownerJid()) return;
+  const key = String(query || "").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
+  if (key.length < 3) return;
+  const now = Date.now();
+  for (const [k, ts] of priceWatched) if (now - ts > PRICE_WATCH_GAP_MS) priceWatched.delete(k);
+  if (priceWatched.has(key) || priceWatched.size >= 60) return;
+  priceWatched.set(key, now);
+  const { rivals, nearby, location } = await comparePrices(query);
+  const text = formatPriceComparison({ query, own, rivals, nearby, customer, location });
+  if (text && (await sendToOwner(text))) log(`Rakip fiyatları sahibine gönderildi: ${key}`);
 }
 
 /** Yetkili bir sohbete yazdiginda (telefondan ya da panelden) bot o sohbette bir sure susar. */
