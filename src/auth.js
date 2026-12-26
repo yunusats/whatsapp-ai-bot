@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR } from "./store.js";
+import { DATA_DIR, getSettings, saveSettings } from "./store.js";
 
 export const PANEL_HOST = process.env.PANEL_HOST || "127.0.0.1";
 const PASSWORD = process.env.PANEL_PASSWORD || "";
@@ -24,7 +24,7 @@ const MAX_RECENT_FAILS = 100; // butun adreslerden, LOCK_MS icinde: dagitik sifr
 const SESSION_FILE = path.join(DATA_DIR, "sessions.json");
 
 // Oturumlar yeniden baslatmada (guncellemede) silinmesin diye diske yazilir; cerezin kendisi degil ozeti saklanir.
-const sessions = new Map(); // sha256(token) -> bitis zamani
+const sessions = new Map(); // sha256(token) -> { e: bitis zamani, r: "sahip" | "personel", n: ad, i: calisan kimligi }
 const fails = new Map(); // ip -> { count, until }
 const recentFails = []; // son hatali denemelerin zamanlari
 
@@ -32,7 +32,8 @@ const sha = (value) => crypto.createHash("sha256").update(String(value)).digest(
 const sessionKey = (token) => sha(token).toString("hex");
 try {
   for (const [key, expires] of Object.entries(JSON.parse(fs.readFileSync(SESSION_FILE, "utf8")))) {
-    if (/^[a-f0-9]{64}$/.test(key) && Number(expires) > Date.now()) sessions.set(key, Number(expires));
+    const entry = typeof expires === "number" ? { e: expires, r: "sahip" } : expires; // eski kayitlar: yalnizca bitis zamani
+    if (/^[a-f0-9]{64}$/.test(key) && Number(entry?.e) > Date.now()) sessions.set(key, { e: Number(entry.e), r: entry.r === "personel" ? "personel" : "sahip", n: String(entry.n || ""), i: String(entry.i || "") });
   }
 } catch {
   /* dosya yok ya da bozuk: oturum yok */
@@ -57,17 +58,63 @@ function sessionToken(req) {
 function hasSession(req) {
   const token = sessionToken(req);
   const key = token && sessionKey(token);
-  const expires = key && sessions.get(key);
-  if (!expires) return false;
-  if (expires < Date.now()) {
+  const entry = key && sessions.get(key);
+  if (!entry) return false;
+  if (entry.e < Date.now()) {
     sessions.delete(key);
     saveSessions();
     return false;
   }
+  req.user = { role: entry.r, name: entry.n, id: entry.i };
   return true;
 }
 
-export function installAuth(app) {
+// ---------- Calisan hesaplari: ayri sifreyle girer, yalnizca siparis, sohbet ve servis kayitlarini gorur ----------
+const scrypt = (password, salt) => crypto.scryptSync(String(password), salt, 32);
+const MAX_STAFF = 10;
+// Calisanin erisebildigi uc noktalar (silme ve ayarlar haric)
+const STAFF_API = [/^\/api\/status$/, /^\/api\/presets$/, /^\/api\/chats(\/|$)/, /^\/api\/orders(\/|$)/, /^\/api\/repairs(\/|$)/, /^\/api\/warranties(\/|$)/, /^\/api\/media\//];
+
+/** Sifresiz yerel kurulumda herkes sahiptir; sunucuda oturumun rolune bakilir. */
+export const isOwner = (req) => !authEnabled || req.user?.role === "sahip";
+export const listStaff = () => getSettings().staff.map(({ id, name }) => ({ id, name }));
+
+function findStaff(password) {
+  let found = null;
+  for (const member of getSettings().staff) {
+    const hash = Buffer.from(member.hash, "hex");
+    const given = scrypt(password, Buffer.from(member.salt, "hex"));
+    if (hash.length === given.length && crypto.timingSafeEqual(hash, given)) found = member; // hepsi denenir: sure sizdirmasin
+  }
+  return found;
+}
+
+export function addStaff(name, password) {
+  const label = String(name || "").replace(/[\r\n"<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  const pass = String(password || "");
+  const staff = getSettings().staff;
+  if (!label) throw new Error("Çalışanın adını yaz");
+  if (pass.length < 8 || pass.length > 100) throw new Error("Şifre en az 8 karakter olmalı");
+  if (staff.length >= MAX_STAFF) throw new Error(`En fazla ${MAX_STAFF} çalışan hesabı açılabilir`);
+  if (staff.some((m) => m.name.toLocaleLowerCase("tr") === label.toLocaleLowerCase("tr"))) throw new Error("Bu adla bir çalışan zaten var");
+  if (passwordMatches(pass) || findStaff(pass)) throw new Error("Bu şifre kullanılamaz; başka bir şifre seç");
+  const salt = crypto.randomBytes(16);
+  const member = { id: crypto.randomBytes(6).toString("hex"), name: label, salt: salt.toString("hex"), hash: scrypt(pass, salt).toString("hex") };
+  saveSettings({ staff: [...staff, member] });
+  return { id: member.id, name: member.name };
+}
+
+/** Calisani siler ve acik oturumlarini kapatir. */
+export function removeStaff(id) {
+  const staff = getSettings().staff;
+  if (!staff.some((m) => m.id === id)) return false;
+  saveSettings({ staff: staff.filter((m) => m.id !== id) });
+  for (const [key, entry] of sessions) if (entry.i === id) sessions.delete(key);
+  saveSessions();
+  return true;
+}
+
+export function installAuth(app, { log = () => {} } = {}) {
   if (!authEnabled) return;
   app.set("trust proxy", "loopback, uniquelocal"); // Caddy/nginx arkasinda gercek IP ve https bilgisi
 
@@ -79,7 +126,9 @@ export function installAuth(app) {
     if ((entry && entry.until > now) || recentFails.length >= MAX_RECENT_FAILS) {
       return res.status(429).json({ error: "Çok fazla hatalı deneme. 15 dakika sonra tekrar dene." });
     }
-    if (!passwordMatches(req.body?.password ?? "")) {
+    const given = String(req.body?.password ?? "").slice(0, 200);
+    const member = passwordMatches(given) ? null : findStaff(given);
+    if (!passwordMatches(given) && !member) {
       recentFails.push(now);
       if (fails.size > 5000) fails.clear();
       const count = (entry?.count || 0) + 1;
@@ -89,14 +138,15 @@ export function installAuth(app) {
     }
     fails.delete(ip);
     const token = crypto.randomBytes(32).toString("hex");
-    for (const [key, expires] of sessions) if (expires < now) sessions.delete(key);
-    sessions.set(sessionKey(token), now + SESSION_MS);
+    for (const [key, entry] of sessions) if (entry.e < now) sessions.delete(key);
+    sessions.set(sessionKey(token), member ? { e: now + SESSION_MS, r: "personel", n: member.name, i: member.id } : { e: now + SESSION_MS, r: "sahip", n: "", i: "" });
+    if (member) log(`Çalışan giriş yaptı: ${member.name}`);
     saveSessions();
     res.setHeader(
       "Set-Cookie",
       `sid=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${req.secure ? "; Secure" : ""}`,
     );
-    res.json({ ok: true });
+    res.json({ ok: true, role: member ? "personel" : "sahip" });
   });
 
   app.post("/api/panel-logout", (req, res) => {
@@ -107,7 +157,14 @@ export function installAuth(app) {
   });
 
   app.use((req, res, next) => {
-    if (PUBLIC_PATHS.has(req.path) || hasSession(req)) return next();
+    if (PUBLIC_PATHS.has(req.path)) return next();
+    if (hasSession(req)) {
+      if (req.user.role !== "personel" || !req.path.startsWith("/api/")) return next();
+      const allowed = STAFF_API.some((rule) => rule.test(req.path)) && req.method !== "DELETE";
+      if (!allowed) return res.status(403).json({ error: "Bu işlem için yetkin yok" });
+      if (req.method !== "GET") log(`Çalışan ${req.user.name}: ${req.path.replace(/^\/api\//, "").slice(0, 60)}`);
+      return next();
+    }
     if (req.path.startsWith("/api/")) return res.status(401).json({ error: "Giriş gerekli" });
     res.redirect("/login.html");
   });

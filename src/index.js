@@ -52,7 +52,9 @@ import { flushSaves } from "./store.js";
 const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
 import { ordersToCsv, isWithinHours, VOICE_PROVIDERS, parseAllowList, formatAllowList } from "./extras.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
-import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
+import { installAuth, authEnabled, isLocalOnly, PANEL_HOST, isOwner } from "./auth.js";
+import { installFeatureRoutes, sanitizeFeatureSettings } from "./feature-routes.js";
+import { getRepairs, isRepairOpen, getTradeIns } from "./features.js";
 
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -100,7 +102,7 @@ app.use((req, res, next) => {
   res.status(415).json({ error: "JSON gerekli" });
 });
 app.use(express.json({ limit: "200kb" }));
-installAuth(app);
+installAuth(app, { log });
 app.use(express.static(path.join(here, "..", "public")));
 
 // Guncelleme bekleniyorken panel kilitlidir: yalnizca durum ve guncelleme uclari calisir.
@@ -127,12 +129,20 @@ function publicSettings() {
   s.site.wcSecret = "";
   s.voice.apiKeySet = Boolean(s.voice.apiKey);
   s.voice.apiKey = "";
+  s.staff = s.staff.map(({ id, name }) => ({ id, name })); // sifre ozetleri panele gitmez
   return s;
 }
 
 app.get("/api/status", (req, res) => {
   const s = getSettings();
+  // Calisan yalnizca baglanti durumunu gorur (QR kodu, kayitlar ve ayarlar gitmez)
+  if (!isOwner(req)) {
+    return res.json({ role: "personel", user: req.user?.name || "", connection: getStatus().connection, botEnabled: s.botEnabled, authEnabled, newOrders: getOrders().filter((o) => o.status === "yeni").length });
+  }
   res.json({
+    role: "sahip",
+    openRepairs: getRepairs().filter(isRepairOpen).length,
+    pendingTrades: getTradeIns().filter((t) => t.status === "bekliyor").length,
     ...getStatus(),
     botEnabled: s.botEnabled,
     newOrders: getOrders().filter((o) => o.status === "yeni").length,
@@ -267,6 +277,7 @@ app.post("/api/settings", (req, res) => {
     if (body.ai.clearGeminiKey === true) ai.geminiKey = "";
     patch.ai = ai;
   }
+  Object.assign(patch, sanitizeFeatureSettings(body));
   saveSettings(patch);
   log("Ayarlar kaydedildi");
   res.json(publicSettings());
@@ -428,6 +439,7 @@ app.get("/api/agenda", (req, res) => {
     now: new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" }),
     reminders: items.filter((a) => a.kind === "hatirlatma" && !a.done).sort((a, b) => a.when - b.when),
     waiting: items.filter((a) => a.kind === "bekleme" && !a.done),
+    appointments: items.filter((a) => a.kind === "randevu" && !a.done).sort((a, b) => a.when - b.when),
     done: items.filter((a) => a.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 15),
   });
 });
@@ -448,7 +460,13 @@ app.post("/api/agenda/:id/done", (req, res) => {
   res.json(item);
 });
 
-app.delete("/api/agenda/:id", (req, res) => res.json({ deleted: deleteAgenda(req.params.id) }));
+app.delete("/api/agenda/:id", (req, res) => {
+  // Randevu silinince ona bagli hatirlatmalar da silinir
+  for (const linked of getAgenda().filter((a) => a.ref === req.params.id && !a.done)) deleteAgenda(linked.id);
+  res.json({ deleted: deleteAgenda(req.params.id) });
+});
+
+installFeatureRoutes(app);
 
 // ---------- Botun ogrendikleri (sahibin cevaplari; onaylananlar bota ogretilir) ----------
 app.get("/api/learned", (req, res) => res.json(getLearned()));

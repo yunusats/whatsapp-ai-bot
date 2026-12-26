@@ -39,6 +39,8 @@ const state = {
 let restartHandler = () => process.exit(75); // baslat.bat 75 kodunda yeniden baslatir
 
 export const getUpdateState = () => ({ ...state });
+/** Programi yeniden baslatir (yedekten geri yuklemeden sonra). */
+export const restartApp = () => restartHandler();
 export const setRestartHandler = (fn) => {
   restartHandler = fn;
 };

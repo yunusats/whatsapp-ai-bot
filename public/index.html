@@ -112,7 +112,7 @@
   .sect-body > .field + .row-sw { margin-top: 14px; }
   .sect-body > .row-sw + .field { padding-top: 14px; margin-top: 0; }
   label.field .note { display: block; font-weight: 400; color: var(--ink2); font-size: 13px; margin-top: 2px; }
-  input[type=text], input[type=password], input[type=number], input[type=time], input[type=datetime-local], select, textarea {
+  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], input[type=datetime-local], select, textarea {
     width: 100%; margin-top: 7px; padding: 11px 12px; border: 0; border-radius: 10px; background: var(--fill); font-size: 16px; font-weight: 400; min-height: 44px;
   }
   textarea { min-height: 110px; resize: vertical; line-height: 1.4; }
@@ -168,6 +168,14 @@
   .learn { border-top: 1px solid var(--sep); padding: 12px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
   .learn .qa { min-width: 0; word-break: break-word; }
   .learn .acts { display: flex; gap: 8px; align-items: flex-start; }
+  .acts.col { flex-direction: column; align-items: stretch; min-width: 150px; }
+  .acts.col select, .acts.col input { margin: 0; }
+  @media (max-width: 560px) {
+    .learn:has(.acts.col) { grid-template-columns: minmax(0, 1fr); }
+    .acts.col { min-width: 0; }
+  }
+  body:not(.staff) .staff-only { display: none !important; }
+  body.staff .owner-only, body.staff nav [data-tab="durum"], body.staff nav [data-tab="ajanda"], body.staff nav [data-tab="ayarlar"] { display: none !important; }
   .learn .acts .btn { padding: 6px 12px; min-height: 36px; font-size: 14px; }
   .back { all: unset; color: var(--blue); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; padding: 6px 4px 6px 0; }
   .back::before { content: ""; width: 9px; height: 9px; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(45deg); margin-left: 3px; }
@@ -234,6 +242,8 @@
       <button data-tab="siparisler"><svg class="icon"><use href="#i-bag"/></svg><span>Siparişler</span><span class="badge hidden" id="orderBadge"></span></button>
       <button data-tab="ajanda"><svg class="icon"><use href="#i-cal"/></svg><span>Ajanda</span><span class="badge hidden" id="agendaBadge"></span></button>
       <button data-tab="ayarlar"><svg class="icon"><use href="#i-set"/></svg><span>Ayarlar</span></button>
+      <button data-tab="servis" class="staff-only"><svg class="icon"><use href="#i-card"/></svg><span>Servis</span></button>
+      <button type="button" id="staffLogout" class="staff-only"><svg class="icon"><use href="#i-set"/></svg><span>Çıkış</span></button>
     </nav>
   </aside>
 
@@ -305,6 +315,8 @@
       </div>
       <div class="list">
         <button class="linkrow" type="button" id="summaryNow"><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Sunumu şimdi gönder<small id="summaryNote" role="status">İşlerin durumunu WhatsApp'tan hemen anlatır</small></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="servis"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Servis ve garanti<small id="servisNote">Tamirdeki cihazlar, garanti kayıtları</small></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="satis"><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Satış araçları<small id="satisNote">Takas, kampanya, kaçan satışlar</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
       </div>
 
@@ -576,6 +588,59 @@
         </details>
 
         <details class="sect">
+          <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Taksit, döviz ve takas<small>Taksit oranları, kur, stok haberi, kaçan satış raporu</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="field" style="margin-top:4px">Taksit oranları
+              <span class="note">Ay sayısı ve vade farkı yüzdesi; örn. 3:5, 6:12, 9:18. Boşsa bot taksit hesaplamaz.</span>
+              <input type="text" id="installments" placeholder="3:5, 6:12, 9:18">
+            </label>
+            <label class="field">Fiyatlarda kullandığın döviz
+              <select id="currencyCode"><option value="USD">Dolar (USD)</option><option value="EUR">Euro (EUR)</option><option value="GBP">Sterlin (GBP)</option></select>
+            </label>
+            <label class="field">Kendi kurun
+              <span class="note">Boş bırakırsan günün kuru kullanılır. <span id="rateNote"></span></span>
+              <input type="text" id="currencyRate" inputmode="decimal" placeholder="Örn. 52,50">
+            </label>
+            <label class="row-sw"><span class="t">Stok gelince bekleyene haber ver<small>Ürün siteye düşünce bot kendiliğinden yazar</small></span><input type="checkbox" class="sw" id="stockAlert"></label>
+            <label class="row-sw"><span class="t">Takas ve ikinci el talebi al<small>Bot bilgileri toplar, teklifi sen verirsin</small></span><input type="checkbox" class="sw" id="tradeEnabled"></label>
+            <label class="field">Takas koşulların <textarea id="tradeInfo" style="min-height:60px" placeholder="Örn. Yalnızca Apple ve Samsung alıyoruz. Ekranı kırık cihaz almıyoruz."></textarea></label>
+            <label class="row-sw"><span class="t">Haftalık kaçan satış raporu<small>Sorup almayanlar, sitede olmayanlar</small></span><input type="checkbox" class="sw" id="lostEnabled"></label>
+            <label class="field">Rapor hangi gün gelsin? <select id="lostDay"><option value="1">Pazartesi</option><option value="2">Salı</option><option value="3">Çarşamba</option><option value="4">Perşembe</option><option value="5">Cuma</option><option value="6">Cumartesi</option><option value="0">Pazar</option></select></label>
+            <label class="field">Günde en çok kaç kişiye kampanya gitsin? <input type="number" id="promoMax" min="1" max="200" inputmode="numeric"></label>
+          </div>
+        </details>
+        <details class="sect">
+          <summary><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Servis, randevu ve memnuniyet<small>Tamir takibi, randevu saatleri, teslim sonrası soru</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="row-sw"><span class="t">Tamir ve garanti sorularını cevapla<small>Müşteri kendi cihazının durumunu sorabilir</small></span><input type="checkbox" class="sw" id="serviceEnabled"></label>
+            <label class="row-sw"><span class="t">Randevu ver<small>Çalışma saatlerindeki boş saatlerden</small></span><input type="checkbox" class="sw" id="apptEnabled"></label>
+            <label class="field">Bir randevu kaç dakika? <input type="number" id="apptMinutes" min="10" max="240" inputmode="numeric"></label>
+            <label class="field">Aynı saate kaç randevu verilsin? <input type="number" id="apptPerSlot" min="1" max="20" inputmode="numeric"></label>
+            <label class="row-sw"><span class="t">Teslimden sonra memnuniyet sor<small>Memnunsa yorum linkini gönderir, değilse sana haber verir</small></span><input type="checkbox" class="sw" id="fbEnabled"></label>
+            <label class="field">Kaç gün sonra sorsun? <input type="number" id="fbDays" min="0" max="30" inputmode="numeric"></label>
+            <label class="field">Yorum linki <span class="note">Google işletme yorum linkin.</span><input type="text" id="fbLink" inputmode="url" placeholder="https://g.page/r/…/review"></label>
+          </div>
+        </details>
+        <details class="sect">
+          <summary><span class="tile" style="--c:#8e8e93"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Yedek ve çalışanlar<small>Gecelik yedek, personel girişi</small></span><span class="chev"></span></summary>
+          <div class="sect-body">
+            <label class="row-sw"><span class="t">Her gece yedek al<small>Siparişler, sohbetler, servis kayıtları ve ayarlar</small></span><input type="checkbox" class="sw" id="backupEnabled"></label>
+            <label class="field">Kaç yedek saklansın? <input type="number" id="backupKeep" min="1" max="60" inputmode="numeric"></label>
+            <div data-nosave>
+              <div class="send"><button class="btn ghost" id="backupNow" type="button">Şimdi yedekle</button> <span class="meta" id="backupMsg" role="status"></span></div>
+              <div id="backupList"></div>
+              <div id="staffBox" class="hidden">
+                <h2 style="margin-top:22px">Çalışan hesapları</h2>
+                <p class="hint">Çalışan kendi şifresiyle girer; yalnızca sohbetleri, siparişleri ve servis kayıtlarını görür. Ayarları göremez, kayıt silemez.</p>
+                <div id="staffList"></div>
+                <label class="field">Çalışanın adı <input type="text" id="staffName" autocomplete="off"></label>
+                <label class="field">Şifresi <span class="note">En az 8 karakter.</span><input type="password" id="staffPass" autocomplete="new-password"></label>
+                <div class="send"><button class="btn" id="staffAdd" type="button">Hesap aç</button> <span class="meta" id="staffMsg" role="status"></span></div>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="sect">
           <summary><span class="tile" style="--c:#af52de"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Yapay zekâ<small>Gemini ya da Claude, API anahtarı</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="field" style="margin-top:4px">Hangi yapay zekâ kullanılsın?
@@ -633,6 +698,59 @@
       </div>
     </section>
 
+    <!-- SERVIS VE GARANTI -->
+    <section id="tab-servis" class="hidden">
+      <button class="back owner-only" type="button" data-tab="durum">Ana sayfa</button>
+      <h1>Servis ve garanti</h1>
+      <p class="sub">Tamire bırakılan cihazı kaydet. Müşteri "telefonum hazır mı?" diye sorunca bot durumunu söyler.</p>
+      <div class="card">
+        <h2>Cihaz teslim al</h2>
+        <label class="field">Müşterinin adı <input type="text" id="repName" autocomplete="off"></label>
+        <label class="field">Telefonu <span class="note">Fiş numarası ve durum bu numaraya WhatsApp'tan gider.</span><input type="tel" id="repPhone" inputmode="tel" placeholder="05xx xxx xx xx" autocomplete="off"></label>
+        <label class="field">Cihaz <input type="text" id="repDevice" placeholder="Örn. iPhone 13 128 GB"></label>
+        <label class="field">Arıza <input type="text" id="repProblem" placeholder="Örn. ekran kırık"></label>
+        <label class="field">Tahmini ücret <input type="text" id="repPrice" placeholder="İsteğe bağlı"></label>
+        <div class="send"><button class="btn" id="repAdd" type="button">Kaydı aç</button> <span class="meta" id="repMsg" role="status"></span></div>
+      </div>
+      <div class="card"><h2>Servisteki cihazlar</h2><div id="repOpen"></div></div>
+      <div class="card"><h2>Teslim edilenler</h2><div id="repClosed"></div></div>
+      <div class="card">
+        <h2>Garanti kaydı ekle</h2>
+        <label class="field">Müşterinin adı <input type="text" id="warName" autocomplete="off"></label>
+        <label class="field">Telefonu <input type="tel" id="warPhone" inputmode="tel" autocomplete="off"></label>
+        <label class="field">Cihaz <input type="text" id="warDevice"></label>
+        <label class="field">Seri / IMEI numarası <input type="text" id="warSerial" autocomplete="off"></label>
+        <label class="field">Garanti süresi (ay) <input type="number" id="warMonths" min="1" max="120" value="24" inputmode="numeric"></label>
+        <div class="send"><button class="btn" id="warAdd" type="button">Ekle</button> <span class="meta" id="warMsg" role="status"></span></div>
+      </div>
+      <div class="card"><h2>Garanti kayıtları</h2><div id="warList"></div></div>
+    </section>
+
+    <!-- SATIS ARACLARI -->
+    <section id="tab-satis" class="hidden">
+      <button class="back" type="button" data-tab="durum">Ana sayfa</button>
+      <h1>Satış araçları</h1>
+      <p class="sub">Takas talepleri, kampanya duyurusu ve kaçan satışlar.</p>
+      <div class="card">
+        <h2>Takas talepleri</h2>
+        <p class="hint">Bot müşteriye fiyat söylemez. Teklifi sen yazarsın, bot müşteriye iletir.</p>
+        <div id="tradeList"></div>
+      </div>
+      <div class="card">
+        <h2>Kampanya duyurusu</h2>
+        <p class="hint" id="promoInfo"></p>
+        <label class="field">Mesaj <textarea id="promoText" style="min-height:80px" maxlength="800" placeholder="Örn. Bu hafta kılıf ve şarj aletlerinde %20 indirim."></textarea></label>
+        <div class="send"><button class="btn" id="promoSend" type="button">Gönder</button> <button class="btn ghost hidden" id="promoCancel" type="button">Durdur</button> <span class="meta" id="promoMsg" role="status"></span></div>
+        <p class="meta" style="margin:12px 0 0">Yalnızca kabul eden müşterilere, dakikada bir kişiye ve 10:00–20:00 arasında gider. Müşteri DUR yazarsa listeden çıkar.</p>
+      </div>
+      <div class="card">
+        <h2>Kaçan satışlar</h2>
+        <p class="hint">Son 7 günde sorup almayanlar, sitede bulunamayanlar, rakipte ucuz olanlar.</p>
+        <pre id="lostText"></pre>
+        <div class="send"><button class="btn ghost" id="lostSend" type="button">WhatsApp'ıma gönder</button> <span class="meta" id="lostMsg" role="status"></span></div>
+      </div>
+    </section>
+
     <!-- AJANDA -->
     <section id="tab-ajanda" class="hidden">
       <h1>Ajanda</h1>
@@ -644,6 +762,7 @@
         <div class="send"><button class="btn" id="agendaAdd" type="button">Ekle</button> <span class="meta" id="agendaMsg" role="status"></span></div>
         <p class="meta" style="margin:12px 0 0">WhatsApp'tan da kurabilirsin: kendi numarana "bot Ahmet'i aramamı hatırlat" yaz.</p>
       </div>
+      <div class="card"><h2>Randevular</h2><div id="agendaAppointments"></div></div>
       <div class="card"><h2>Bekleyen hatırlatmalar</h2><div id="agendaReminders"></div></div>
       <div class="card">
         <h2>Ürün bekleyen müşteriler</h2>
@@ -719,16 +838,20 @@ const el = (tag, props = {}, ...children) => {
 
 // ---------- Sekmeler ----------
 let currentTab = "durum";
-const TAB_PARENT = { bilgi: "ayarlar", test: "durum" }; // alt sayfalar: alt cubukta ust sekmesi secili kalir
+const TAB_PARENT = { bilgi: "ayarlar", test: "durum", servis: "durum", satis: "durum" };
+const isStaff = () => document.body.classList.contains("staff"); // alt sayfalar: alt cubukta ust sekmesi secili kalir
 function showTab(name) {
   currentTab = name;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (TAB_PARENT[name] || name)));
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (isStaff() ? name : TAB_PARENT[name] || name)));
   document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + name));
   window.scrollTo(0, 0);
   if (name === "siparisler") loadOrders();
   if (name === "sohbetler") loadChats();
   if (name === "bilgi") loadLearned();
   if (name === "ajanda") loadAgenda();
+  if (name === "servis") loadService().catch(() => {});
+  if (name === "satis") loadSales().catch(() => {});
+  if (name === "ayarlar") loadAdmin().catch(() => {});
 }
 document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
 
@@ -778,6 +901,15 @@ let lastNewOrders = -1;
 async function refreshStatus() {
   let st;
   try { st = await api("/api/status"); } catch { $("connPill").textContent = "Program kapalı"; $("connPill").classList.remove("ok"); return; }
+  if (st.role === "personel") {
+    // Calisan: yalnizca siparis rozeti ve acik sohbet yenilenir
+    $("orderBadge").textContent = st.newOrders; $("orderBadge").classList.toggle("hidden", !st.newOrders);
+    if (currentTab === "sohbetler") loadChats().catch(() => {});
+    if (st.newOrders !== lastNewOrders) { lastNewOrders = st.newOrders; if (currentTab === "siparisler") loadOrders(); }
+    return;
+  }
+  $("servisNote").textContent = st.openRepairs ? `${st.openRepairs} cihaz serviste` : "Tamirdeki cihazlar, garanti kayıtları";
+  $("satisNote").textContent = st.pendingTrades ? `${st.pendingTrades} takas talebi fiyat bekliyor` : "Takas, kampanya, kaçan satışlar";
   renderUpdate(st.update);
   $("panelLogout").classList.toggle("hidden", !st.authEnabled);
   const [label, text, ok] = CONN[st.connection] || CONN.baslatiliyor;
@@ -938,6 +1070,7 @@ async function loadAgenda() {
       el("div", { className: "acts" }, ...acts));
   };
   const fill = (id, list, open, empty) => $(id).replaceChildren(...(list.length ? list.map((i) => row(i, open)) : [el("p", { className: "meta", textContent: empty })]));
+  fill("agendaAppointments", a.appointments || [], true, "Randevu yok. Ayarlardan \"Randevu ver\"i açarsan bot müşterilere boş saatlerden randevu verir.");
   fill("agendaReminders", a.reminders, true, "Bekleyen hatırlatma yok.");
   fill("agendaWaiting", a.waiting, true, "Ürün bekleyen müşteri yok. Müşteri \"gelince haber verin\" dediğinde bot buraya ekler.");
   fill("agendaDone", a.done, false, "Henüz tamamlanan yok.");
@@ -1098,6 +1231,13 @@ function fillSettings(s) {
   if (![...$("aiModel").options].some((o) => o.value === s.ai.model)) $("aiModel").add(new Option(s.ai.model, s.ai.model));
   $("aiModel").value = s.ai.model; $("aiEffort").value = s.ai.effort;
   toggleSiteFields();
+  $("installments").value = s.installments; $("currencyCode").value = s.currency.code; $("currencyRate").value = s.currency.rate || "";
+  $("stockAlert").checked = s.stockAlert; $("tradeEnabled").checked = s.tradeIn.enabled; $("tradeInfo").value = s.tradeIn.info;
+  $("lostEnabled").checked = s.lostSales.enabled; $("lostDay").value = String(s.lostSales.day); $("promoMax").value = s.promo.dailyMax;
+  $("serviceEnabled").checked = s.service.enabled; $("apptEnabled").checked = s.appointments.enabled;
+  $("apptMinutes").value = s.appointments.slotMinutes; $("apptPerSlot").value = s.appointments.perSlot;
+  $("fbEnabled").checked = s.feedback.enabled; $("fbDays").value = s.feedback.days; $("fbLink").value = s.feedback.reviewLink;
+  $("backupEnabled").checked = s.backup.enabled; $("backupKeep").value = s.backup.keep;
   syncQuick();
 }
 function readSettings() {
@@ -1125,6 +1265,13 @@ function readSettings() {
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
     webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
     followUp: { enabled: $("followEnabled").checked, hours: Number($("followHours").value), message: $("followMessage").value },
+    installments: $("installments").value, currency: { code: $("currencyCode").value, rate: $("currencyRate").value || 0 },
+    stockAlert: $("stockAlert").checked, tradeIn: { enabled: $("tradeEnabled").checked, info: $("tradeInfo").value },
+    lostSales: { enabled: $("lostEnabled").checked, day: Number($("lostDay").value) }, promo: { dailyMax: Number($("promoMax").value) },
+    service: { enabled: $("serviceEnabled").checked },
+    appointments: { enabled: $("apptEnabled").checked, slotMinutes: Number($("apptMinutes").value), perSlot: Number($("apptPerSlot").value) },
+    feedback: { enabled: $("fbEnabled").checked, days: Number($("fbDays").value), reviewLink: $("fbLink").value },
+    backup: { enabled: $("backupEnabled").checked, keep: Number($("backupKeep").value) },
     ai: { apiKey: $("apiKey").value, model: $("aiModel").value, effort: $("aiEffort").value,
       provider: $("aiProvider").value, geminiKey: $("geminiKey").value, geminiModel: $("geminiModel").value },
   };
@@ -1172,12 +1319,12 @@ document.querySelectorAll("[data-quick]").forEach((q) => q.addEventListener("cha
   autoSave(0);
 }));
 $("tab-ayarlar").addEventListener("change", (e) => {
-  if (e.target.id === "testQuery") return;
+  if (e.target.id === "testQuery" || e.target.closest("[data-nosave]")) return;
   toggleExtraFields(); syncQuick(); autoSave();
 });
 $("tab-ayarlar").addEventListener("input", (e) => {
   // Yazi alanlari: yazma durunca kaydet (gizli anahtarlar alandan cikinca kaydedilir)
-  if (e.target.matches("input[type=text], input[type=number], textarea") && e.target.id !== "testQuery") autoSave(1500);
+  if (e.target.matches("input[type=text], input[type=number], textarea") && e.target.id !== "testQuery" && !e.target.closest("[data-nosave]")) autoSave(1500);
 });
 $("testProductBtn").addEventListener("click", async () => {
   const query = $("testQuery").value.trim();
@@ -1230,6 +1377,145 @@ async function loadOrders() {
   }));
 }
 
+// ---------- Servis ve garanti ----------
+const dayText = (ms) => new Date(ms).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
+const listInto = (id, nodes, empty) => $(id).replaceChildren(...(nodes.length ? nodes : [el("p", { className: "meta", textContent: empty })]));
+async function loadService() {
+  const r = await api("/api/repairs");
+  const row = (x) => {
+    const select = el("select", { ariaLabel: "Durum" }, ...Object.entries(r.statuses).map(([v, t]) => el("option", { value: v, textContent: t, selected: x.status === v })));
+    select.addEventListener("change", async () => {
+      const u = await api(`/api/repairs/${x.no}`, { status: select.value });
+      if (u.error) return toast(u.error, true);
+      toast(u.notified ? "Müşteriye haber verildi" : "Kaydedildi");
+      loadService(); refreshStatus();
+    });
+    const price = el("input", { type: "text", value: x.price || "", placeholder: "Ücret", ariaLabel: "Ücret" });
+    price.addEventListener("change", async () => { const u = await api(`/api/repairs/${x.no}`, { price: price.value }); toast(u.error || "Kaydedildi", Boolean(u.error)); });
+    const del = el("button", { className: "btn danger owner-only", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { if (confirm(`${x.no} numaralı servis kaydı silinsin mi?`)) { await api(`/api/repairs/${x.no}`, undefined, "DELETE"); loadService(); refreshStatus(); } });
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" },
+        el("div", {}, el("b", { textContent: `Fiş ${x.no} — ` }), x.device),
+        x.problem ? el("div", { className: "meta", textContent: x.problem }) : null,
+        el("div", { className: "meta", textContent: [x.customerName, x.phone, dayText(x.createdAt)].filter(Boolean).join(" · ") })),
+      el("div", { className: "acts col" }, select, price, del));
+  };
+  const closed = (x) => ["teslim_edildi", "iptal"].includes(x.status);
+  listInto("repOpen", r.items.filter((x) => !closed(x)).map(row), "Serviste cihaz yok.");
+  listInto("repClosed", r.items.filter(closed).slice(0, 15).map(row), "Henüz teslim edilen yok.");
+  const w = await api("/api/warranties");
+  listInto("warList", w.map((x) => {
+    const del = el("button", { className: "btn danger owner-only", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { if (confirm("Garanti kaydı silinsin mi?")) { await api(`/api/warranties/${x.id}`, undefined, "DELETE"); loadService(); } });
+    const left = Math.ceil((x.endsAt - Date.now()) / 86400000);
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" },
+        el("div", {}, el("b", { textContent: x.device }), x.serial ? ` — ${x.serial}` : ""),
+        el("div", { className: "meta", textContent: `Bitiş: ${dayText(x.endsAt)} (${left > 0 ? left + " gün kaldı" : "süresi doldu"})` }),
+        el("div", { className: "meta", textContent: [x.customerName, x.phone].filter(Boolean).join(" · ") })),
+      el("div", { className: "acts" }, del));
+  }), "Garanti kaydı yok.");
+}
+const clearFields = (...ids) => ids.forEach((id) => { $(id).value = ""; });
+$("repAdd").addEventListener("click", async () => {
+  const r = await api("/api/repairs", { customerName: $("repName").value, phone: $("repPhone").value, device: $("repDevice").value, problem: $("repProblem").value, price: $("repPrice").value });
+  if (r.error) { $("repMsg").textContent = r.error; return; }
+  $("repMsg").textContent = `Fiş numarası ${r.no}` + (r.notified ? " — müşteriye gönderildi ✓" : " — müşteriye gönderilemedi, numarayı kendin söyle");
+  clearFields("repName", "repPhone", "repDevice", "repProblem", "repPrice");
+  loadService(); refreshStatus();
+});
+$("warAdd").addEventListener("click", async () => {
+  const r = await api("/api/warranties", { customerName: $("warName").value, phone: $("warPhone").value, device: $("warDevice").value, serial: $("warSerial").value, months: Number($("warMonths").value) });
+  if (r.error) { $("warMsg").textContent = r.error; return; }
+  $("warMsg").textContent = "Eklendi ✓";
+  clearFields("warName", "warPhone", "warDevice", "warSerial");
+  loadService();
+});
+
+// ---------- Satis araclari: takas, kampanya, kacan satislar ----------
+function renderPromo(p) {
+  if (p.error) { $("promoMsg").textContent = p.error; return; }
+  $("promoInfo").textContent = `${p.audience} müşteri kampanya almayı kabul etti. Bugün ${p.sentToday} / ${p.dailyMax} gönderildi.`
+    + (p.running ? ` Gönderim sürüyor: ${p.campaign.sent} gitti, ${p.campaign.left} kaldı.` : p.campaign ? ` Son kampanya ${p.campaign.sent} kişiye gitti.` : "");
+  $("promoCancel").classList.toggle("hidden", !p.running);
+  $("promoSend").disabled = p.running || !p.audience;
+}
+async function loadSales() {
+  const [t, p, l] = await Promise.all([api("/api/tradeins"), api("/api/promo"), api("/api/lost-sales")]);
+  listInto("tradeList", (t.items || []).map((x) => {
+    const offer = el("input", { type: "text", value: x.offer || "", placeholder: "Teklif, örn. 15.000 TL", ariaLabel: "Teklif" });
+    const send = el("button", { className: "btn", type: "button", textContent: x.offer ? "Yeniden gönder" : "Teklifi gönder" });
+    send.addEventListener("click", async () => {
+      const r = await api(`/api/tradeins/${x.no}/offer`, { offer: offer.value });
+      if (r.error) return toast(r.error, true);
+      toast(r.notified ? "Teklif müşteriye gönderildi" : "Kaydedildi, müşteriye gönderilemedi", !r.notified);
+      loadSales(); refreshStatus();
+    });
+    const close = el("button", { className: "btn ghost", type: "button", textContent: "Kapat" });
+    close.addEventListener("click", async () => { await api(`/api/tradeins/${x.no}/status`, { status: "red" }); loadSales(); refreshStatus(); });
+    const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { if (confirm(`${x.no} numaralı takas talebi silinsin mi?`)) { await api(`/api/tradeins/${x.no}`, undefined, "DELETE"); loadSales(); refreshStatus(); } });
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" },
+        el("div", {}, el("b", { textContent: `#${x.no} — ` }), x.device),
+        x.condition ? el("div", { className: "meta", textContent: "Durumu: " + x.condition }) : null,
+        x.wanted ? el("div", { className: "meta", textContent: "Almak istediği: " + x.wanted }) : null,
+        x.estimate ? el("div", { className: "meta", textContent: "Botun ön fiyat fikri: " + x.estimate }) : null,
+        el("div", { className: "meta", textContent: [x.name, x.phone, t.statuses[x.status], x.hasPhoto ? "fotoğraf gönderdi" : ""].filter(Boolean).join(" · ") })),
+      el("div", { className: "acts col" }, offer, send, close, del));
+  }), "Takas talebi yok. Müşteri cihazını satmak istediğinde bot bilgileri toplayıp buraya ekler.");
+  renderPromo(p);
+  $("lostText").textContent = l.text || "Son 7 günde rapora girecek bir hareket yok.";
+}
+$("promoSend").addEventListener("click", async () => {
+  const text = $("promoText").value.trim();
+  if (text.length < 5) { $("promoMsg").textContent = "Mesajı yaz."; return; }
+  if (!confirm("Bu mesaj kampanya almayı kabul eden müşterilere gönderilsin mi?")) return;
+  const p = await api("/api/promo", { text });
+  $("promoMsg").textContent = p.error || "Gönderim başladı ✓";
+  if (!p.error) { $("promoText").value = ""; renderPromo(p); }
+});
+$("promoCancel").addEventListener("click", async () => { renderPromo(await api("/api/promo/cancel", {})); $("promoMsg").textContent = "Durduruldu"; });
+$("lostSend").addEventListener("click", async () => { const r = await api("/api/lost-sales/send", {}); $("lostMsg").textContent = r.sent ? "Gönderildi ✓" : (r.error || "Gönderilemedi"); });
+
+// ---------- Yedek ve calisanlar ----------
+async function loadAdmin() {
+  api("/api/rate").then((r) => { $("rateNote").textContent = r.text ? "Bugün: " + r.text : ""; }).catch(() => {});
+  const list = await api("/api/backups");
+  listInto("backupList", (Array.isArray(list) ? list : []).map((b) => {
+    const get = el("a", { className: "btn ghost", href: `/api/backups/${b.name}/download`, download: `yedek-${b.name}.json`, textContent: "İndir" });
+    const back = el("button", { className: "btn danger", type: "button", textContent: "Geri yükle" });
+    back.addEventListener("click", async () => {
+      if (!confirm(`${b.name} yedeği geri yüklensin mi? Şu anki veriler bu yedekteki haline döner (önce şimdiki durumun yedeği alınır).`)) return;
+      const r = await api(`/api/backups/${b.name}/restore`, {});
+      if (r.error) return toast(r.error, true);
+      toast("Geri yüklendi, program yeniden başlıyor");
+      setTimeout(() => location.reload(), 6000);
+    });
+    return el("div", { className: "learn" },
+      el("div", { className: "qa" }, el("b", { textContent: b.name.replace("_", " ") }), el("div", { className: "meta", textContent: `${b.files} dosya · ${Math.max(1, Math.round(b.bytes / 1024))} KB` })),
+      el("div", { className: "acts" }, get, back));
+  }), "Henüz yedek yok. İlk yedek bu gece alınır.");
+  const s = await api("/api/staff");
+  $("staffBox").classList.toggle("hidden", !s.available);
+  renderStaff(s);
+}
+function renderStaff(s) {
+  listInto("staffList", (s.items || []).map((m) => {
+    const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
+    del.addEventListener("click", async () => { if (confirm(`${m.name} adlı çalışanın hesabı silinsin mi?`)) renderStaff(await api(`/api/staff/${m.id}`, undefined, "DELETE")); });
+    return el("div", { className: "learn" }, el("div", { className: "qa" }, el("b", { textContent: m.name })), el("div", { className: "acts" }, del));
+  }), "Çalışan hesabı yok.");
+}
+$("backupNow").addEventListener("click", async () => { const r = await api("/api/backups", {}); $("backupMsg").textContent = r.error || "Yedek alındı ✓"; loadAdmin(); });
+$("staffAdd").addEventListener("click", async () => {
+  const r = await api("/api/staff", { name: $("staffName").value, password: $("staffPass").value });
+  $("staffMsg").textContent = r.error || "Hesap açıldı ✓";
+  if (!r.error) { clearFields("staffName", "staffPass"); renderStaff(r); }
+});
+$("staffLogout").addEventListener("click", async () => { await api("/api/panel-logout", {}); location.replace("/login.html"); });
+
 // ---------- Test sohbeti ----------
 function addMsg(kind, text) {
   const node = el("div", { className: "msg " + kind, textContent: text });
@@ -1255,6 +1541,15 @@ $("chatReset").addEventListener("click", async () => { await api("/api/test-chat
 
 // ---------- Baslangic ----------
 (async () => {
+  // Calisan girisi: yalnizca sohbetler, siparisler ve servis
+  const first = await api("/api/status").catch(() => ({}));
+  if (first.role === "personel") {
+    document.body.classList.add("staff");
+    showTab("sohbetler");
+    refreshStatus();
+    setInterval(refreshStatus, 3000);
+    return;
+  }
   const presets = await api("/api/presets");
   $("types").replaceChildren(...presets.map((p) => el("label", {}, el("input", { type: "radio", name: "businessType", value: p.key }), p.label)));
   fillSettings(await api("/api/settings"));

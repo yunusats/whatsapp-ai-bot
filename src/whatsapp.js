@@ -34,6 +34,8 @@ import {
 } from "./store.js";
 import { generateReply, generateAdminReply, presentationCommand, comparePrices } from "./ai.js";
 import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
+import { runAutomation } from "./automation.js";
+import { logPriceGap, tradeInOwnerText, isStopWord, scheduleFeedback } from "./features.js";
 import {
   isWithinHours,
   buildDailySummary,
@@ -41,6 +43,7 @@ import {
   ordersToRemind,
   buildOrderReminder,
   formatPriceComparison,
+  pickRelevant,
   isSummaryDue,
   statusMessage,
   orderChatId,
@@ -163,7 +166,7 @@ async function sendHuman(jid, text) {
 }
 
 /** Sahibin komutuyla ya da ajandadan bir musteriye mesaj gonderir; gecmise yetkili mesaji olarak yazar. */
-async function sendToCustomer(jid, text) {
+export async function sendToCustomer(jid, text) {
   if (!jid) return false;
   try {
     await sendText(jid, text);
@@ -197,6 +200,8 @@ export async function sendToOwner(text) {
 
 /** Siparis durumu degisince musteriye haber verir. kind: onaylandi | tamamlandi | iptal | kargo | odeme */
 export async function notifyCustomer(order, kind) {
+  // Tamamlanan sipariste birkac gun sonra memnuniyet sorulur (ayar aciksa)
+  if (kind === "tamamlandi" && !order.test) scheduleFeedback({ chatId: orderChatId(order), ref: `${order.type} #${order.no}` });
   if (!getSettings().notifyCustomer || order.test) return false;
   const text = statusMessage(order, kind);
   const jid = orderChatId(order);
@@ -460,6 +465,18 @@ async function runChat(jid) {
           log(`Bekleme listesine eklendi (${label()}): ${item.product}`);
           await sendToOwner(`🔔 *Ürün bekleyen müşteri*\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}\nÜrün: ${item.product}\nGeldiğinde bana "bot ${item.product} geldi, bekleyenlere haber ver" yazabilirsin.`);
         },
+        onTradeIn: async (item) => {
+          log(`Takas talebi #${item.no} (${label()}): ${item.device}`);
+          await sendToOwner(tradeInOwnerText(item));
+        },
+        onAppointment: async (item) => {
+          log(`Randevu alındı (${label()}): ${item.label}`);
+          await sendToOwner(`📅 *Yeni randevu*\n${item.label}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}\nKonu: ${item.text}`);
+        },
+        onFeedback: async ({ happy, comment, ref }) => {
+          log(`Memnuniyet cevabı (${label()}): ${happy ? "memnun" : "memnun değil"}`);
+          if (!happy) await sendToOwner(`⚠️ *Memnun kalmayan müşteri*\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${ref ? `\n${ref}` : ""}${comment ? `\n"${comment}"` : ""}\nKendisine dönüş yapmanı bekliyor.`);
+        },
         onPayment: async ({ order, info }) => {
           log(`Ödeme bildirimi (${label()})${order ? ` #${order.no}` : ""}`);
           const text = `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
@@ -538,6 +555,16 @@ async function watchPrice({ query, own }, customer) {
   if (priceWatched.has(key) || priceWatched.size >= 60) return;
   priceWatched.set(key, now);
   const { rivals, nearby, location } = await comparePrices(query);
+  // Rakipte daha ucuzsa haftalik "kacan satis" raporuna yazilir
+  try {
+    const mine = pickRelevant(JSON.parse(own).urunler, query)[0];
+    for (const r of rivals) {
+      const theirs = pickRelevant(r.urunler, query)[0];
+      if (mine?.fiyat && theirs?.fiyat) logPriceGap({ query, ours: mine.fiyat, rival: theirs.fiyat, site: r.site });
+    }
+  } catch {
+    /* kendi sitenin cevabi okunamadi */
+  }
   const text = formatPriceComparison({ query, own, rivals, nearby, customer, location });
   if (text && (await sendToOwner(text))) log(`Rakip fiyatları sahibine gönderildi: ${key}`);
 }
@@ -623,6 +650,14 @@ async function handleIncoming(msg) {
   touchChat(jid, { phone, name: c.meta.name, lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "user" });
   bumpStat("customers", jid);
   sock?.readMessages([msg.key]).catch(() => {});
+  // Kampanya mesajindan sonra "DUR" yazan musterinin izni yapay zekaya gitmeden kapatilir
+  const chatInfo = getChat(jid);
+  if (chatInfo?.promo === true && isStopWord(plainText) && Date.now() - (chatInfo.promoTs || 0) < 7 * 24 * 60 * 60 * 1000) {
+    touchChat(jid, { promo: false, promoAt: Date.now() });
+    await sendToCustomer(jid, "Kampanya mesajları kapatıldı. Tekrar almak isterseniz yazmanız yeterli.");
+    log(`Kampanya izni kapatıldı: ${phone || "müşteri"}`);
+    return;
+  }
   const sleeping = activeSleep();
   if (sleeping && !isJidGroup(jid)) setState({ sleep: noteSleepContact(sleeping, { id: jid, name: c.meta.name, phone, text }) });
 
@@ -774,6 +809,7 @@ export function startDailySummary() {
       await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
       await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
       await remindOrders().catch((err) => log(`Sipariş hatırlatması gönderilemedi: ${err.message}`, "error"));
+      await runAutomation({ sendToCustomer, sendToOwner, log, isBotOff }).catch((err) => log(`Otomatik işler çalıştırılamadı: ${err.message}`, "error"));
       if (isBriefDue() && (await sendToOwner(buildMorningBrief(getAgenda())))) {
         setState({ lastBriefDate: dayKey() });
         log("Sabah ajandası gönderildi");

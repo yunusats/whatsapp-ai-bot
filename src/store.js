@@ -19,7 +19,14 @@ function readJson(name, fallback) {
   }
 }
 
+let frozen = false;
+/** Yedekten geri yukleme sirasinda: bellekteki eski veriler geri yuklenen dosyalarin ustune yazilmasin. */
+export function freezeWrites() {
+  frozen = true;
+}
+
 function writeJson(name, value) {
+  if (frozen) return;
   const tmp = file(name) + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
   fs.renameSync(tmp, file(name));
@@ -48,6 +55,10 @@ function saveSoon(name, getValue) {
     },
   );
 }
+
+/** Ek ozelliklerin (servis, garanti, takas...) kendi dosyalari icin okuma/yazma. */
+export const loadData = (name, fallback) => readJson(name, fallback);
+export const saveData = (name, value) => writeJson(name, value);
 
 /** Bekleyen kayitlari hemen diske yazar (program kapanirken ya da yeniden baslarken). */
 export function flushSaves() {
@@ -107,6 +118,17 @@ export const DEFAULT_SETTINGS = {
     hours: 24,
     message: "Merhaba 👋 Sorduğunuz ürünle ilgili yardımcı olabileceğim bir şey var mı? Sipariş vermek isterseniz buradayım.",
   },
+  stockAlert: true, // bekleme listesindeki urun sitede stoga girince musteriye kendiliginden haber ver
+  tradeIn: { enabled: true, info: "" }, // takas / ikinci el: info = alim kosullari (sahibin yazdigi)
+  installments: "", // taksit oranlari: "3:5, 6:12" (ay: vade farki yuzdesi)
+  currency: { code: "USD", rate: 0 }, // rate 0: gunun kuru (TCMB doviz satis); >0: sahibin kendi kuru
+  lostSales: { enabled: true, day: 1, time: "10:00" }, // haftalik kacan satis raporu (1 = Pazartesi)
+  service: { enabled: true }, // tamir takibi ve garanti sorgusu
+  appointments: { enabled: false, slotMinutes: 30, perSlot: 1 }, // servis randevusu (calisma saatleri "hours" ayarindan)
+  feedback: { enabled: false, days: 3, reviewLink: "" }, // teslimden sonra memnuniyet sorusu
+  promo: { dailyMax: 30 }, // kampanya: gunde en fazla kac kisiye
+  backup: { enabled: true, keep: 7 }, // gecelik yedek, kac gun saklanacagi
+  staff: [], // calisan hesaplari: [{ id, name, salt, hash }] (sifrenin kendisi saklanmaz)
   voice: { enabled: false, provider: "groq", apiKey: "" },
   // provider: "claude" | "gemini". Gemini anahtari ve modeli ayri tutulur; saglayici degisince digeri silinmez.
   ai: { provider: "claude", apiKey: "", model: "claude-opus-5-6", effort: "low", geminiKey: "", geminiModel: "gemini-flash-latest" },

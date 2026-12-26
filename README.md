@@ -41,6 +41,17 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Sekreter gibi**: asistana ad ve üslup verilir; "yazıyor…" gösterip uzun cevabı birkaç mesaja böler; müşteri hakkında öğrendiklerini kartına not eder.
 - **Ajanda**: müşteri "yarın arayın" derse hatırlatma kurar, zamanı gelince sahibine (ya da söz verilen müşteriye) yazar; "gelince haber verin" diyenleri bekleme listesine alır; isteğe bağlı sabah ajandası.
 - **Sahip komutları**: `bot yarın 10'da Ahmet'i aramamı hatırlat`, `bot Ali'ye siparişin hazır yaz`, `bot iPhone 16 geldi, bekleyenlere haber ver`.
+- **Stok gelince haber**: bekleme listesindeki ürün siteye düşünce bot müşteriye kendiliğinden yazar.
+- **Takas / ikinci el**: müşteriden cihaz bilgisini ve fotoğrafını toplar; fiyatı müşteriye söylemez, teklifi sahibi verir (`bot 7001 takasına 13.000 TL teklif ver`).
+- **Taksit ve döviz**: ayarlardaki oranlarla taksit tablosu çıkarır; dövizi günün TCMB kuruyla (ya da sahibin kuruyla) TL'ye çevirir.
+- **Kaçan satış raporu**: sorup almayanlar, sitede bulunmayan ve stokta olmayan ürünler, rakipte ucuz olanlar; haftada bir sahibine gider.
+- **Servis takibi**: tamire bırakılan cihaza fiş numarası verir; müşteri durumunu sorar, durum değişince haber gider (`bot 5001 hazır ücret 900 TL`).
+- **Garanti kaydı**: seri/IMEI ile kayıt; müşteri garantisinin ne zaman bittiğini sorabilir.
+- **Randevu**: çalışma saatlerindeki boş saatlerden randevu verir, ajandaya yazar, iki tarafa da hatırlatır.
+- **Memnuniyet sorusu**: teslimden birkaç gün sonra sorar; memnunsa yorum linkini gönderir, değilse sahibine haber verir.
+- **Kampanya duyurusu**: yalnızca kabul eden müşterilere, dakikada bir kişiye ve günlük sınırla gider; müşteri DUR yazınca listeden çıkar.
+- **Otomatik yedek**: her gece veriler yedeklenir; panelden indirilebilir ve geri yüklenebilir.
+- **Çalışan hesapları**: çalışan kendi şifresiyle girer; yalnızca sohbetleri, siparişleri ve servis kayıtlarını görür.
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
 
 ## Claude kimlik bilgisi

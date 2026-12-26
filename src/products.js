@@ -19,6 +19,9 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024; // sayfa ve arama cevaplari
 const MAX_DOWNLOAD_BYTES = 6 * 1024 * 1024; // gorseller
 const MAX_REDIRECTS = 4;
 
+/** Herkese acik bir adresten metin okur (doviz kuru gibi kucuk veri kaynaklari icin). */
+export const fetchText = async (url) => (await httpGet(url)).text();
+
 /** Yerel ya da ozel ag adresi mi? (bot uzerinden sunucunun ic agina istek atilmasini onlemek icin) */
 export function isPrivateAddress(ip) {
   const v = String(ip || "").toLowerCase();
