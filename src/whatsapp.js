@@ -65,7 +65,8 @@ import {
 } from "./extras.js";
 
 const AUTH_DIR = path.join(DATA_DIR, "auth");
-const DEBOUNCE_MS = 3000; // art arda gelen mesajlari tek cevapta topla
+// Art arda gelen mesajlar tek cevapta toplanir; bekleme kisa tutulur ki musteri cevabi cabuk alsin
+const DEBOUNCE_MS = Number(process.env.REPLY_WAIT_MS) || 1200;
 const MAX_AGE_MS = 30 * 60 * 1000; // bundan eski mesajlara cevap verme
 const ERROR_NOTIFY_GAP_MS = 30 * 60 * 1000;
 const AWAY_MESSAGE_GAP_MS = 6 * 60 * 60 * 1000; // sabit mesai disi mesaji ayni kisiye en fazla 6 saatte bir
@@ -154,14 +155,15 @@ const sendText = (jid, text) => sendContent(jid, { text });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Cevabi insan gibi gonderir: "yaziyor..." gosterir, uzunluga gore bekler, uzun cevabi birkac mesaja boler. */
+/** Uzun cevabi birkac mesaja boler. Ilk parca beklemeden gider (cevap uretilirken "yaziyor..." zaten gorundu). */
 async function sendHuman(jid, text) {
   if (!getSettings().humanTyping) return sendText(jid, text);
   const parts = splitReply(text);
   for (const [index, part] of parts.entries()) {
-    sock?.sendPresenceUpdate("composing", jid).catch(() => {});
-    // Ilk parca icin cevap uretilirken zaten beklendi: yalnizca kisa bir gecikme
-    await sleep(index === 0 ? Math.min(1500, typingDelay(part)) : typingDelay(part));
+    if (index > 0) {
+      sock?.sendPresenceUpdate("composing", jid).catch(() => {});
+      await sleep(Math.min(1200, Math.round(typingDelay(part) / 4))); // parcalar ust uste binmesin diye kisa ara
+    }
     await sendText(jid, part);
   }
 }
@@ -680,6 +682,8 @@ async function handleIncoming(msg) {
   if (!settings.botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
   clearTimeout(c.timer);
   c.timer = setTimeout(() => runChat(jid), DEBOUNCE_MS);
+  // Musteri mesaji gonderir gondermez "yaziyor..." gorur
+  if (!c.running && isWithinHours()) sock?.sendPresenceUpdate("composing", jid).catch(() => {});
 }
 
 // ---------- Panelin Sohbetler sekmesi ----------

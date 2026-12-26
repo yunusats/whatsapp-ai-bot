@@ -24,7 +24,7 @@ import {
   deleteLearned,
 } from "./store.js";
 import { PRESETS } from "./presets.js";
-import { searchProducts } from "./products.js";
+import { searchProducts, clearSearchCache } from "./products.js";
 import { generateReply } from "./ai.js";
 import {
   startWhatsApp,
@@ -285,6 +285,7 @@ app.post("/api/settings", (req, res) => {
   }
   Object.assign(patch, sanitizeFeatureSettings(body));
   saveSettings(patch);
+  if (patch.site) clearSearchCache(); // site ya da anahtar degistiyse eski sonuclar gecersiz
   log("Ayarlar kaydedildi");
   res.json(publicSettings());
 });
@@ -340,7 +341,7 @@ app.post("/api/test-product", async (req, res) => {
   const query = String(req.body?.query || "").trim().slice(0, 120);
   if (!query) return res.status(400).json({ error: "Arama kelimesi gerekli" });
   try {
-    res.json({ result: JSON.parse(await searchProducts(query)) });
+    res.json({ result: JSON.parse(await searchProducts(query, { fresh: true })) });
   } catch (err) {
     res.json({ error: err.message });
   }

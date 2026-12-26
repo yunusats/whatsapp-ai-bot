@@ -48,6 +48,7 @@
 
   h1 { font-size: 34px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -.022em; font-weight: 700; }
   .sub { color: var(--ink2); margin: 0 0 22px; font-size: 15px; }
+  .subhead { font-size: 13px; font-weight: 600; color: var(--ink2); margin: 22px 0 2px; padding-top: 14px; border-top: 1px solid var(--sep); }
   .group-title { font-size: 13px; font-weight: 500; color: var(--ink2); margin: 26px 16px 8px; }
   .meta { color: var(--ink2); font-size: 13px; }
   .hint { color: var(--ink2); font-size: 13.5px; margin: 0 0 12px; }
@@ -303,16 +304,6 @@
         <label class="row-sw"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-moon"/></svg></span><span class="t">Uyuyorum<small>Yazan ve arayanlara uyuduğunu söyler, uyanınca kimlerin aradığını bildirir</small></span><input type="checkbox" class="sw" id="sleepSwitch"></label>
       </div>
 
-      <h2 class="group-title">Hızlı ayarlar</h2>
-      <div class="list">
-        <label class="row-sw"><span class="t">Arkadaşlara arkadaşça cevap ver<small>Mesajın başında "Bot yazıyor" görünür</small></span><input type="checkbox" class="sw" data-quick="personalMode"></label>
-        <label class="row-sw"><span class="t">Sesli asistan<small>Sesli mesajını dinler, sesli cevap verir</small></span><input type="checkbox" class="sw" data-quick="vaEnabled"></label>
-        <label class="row-sw"><span class="t">Yalnızca izin verdiklerime cevap ver<small>Kapalıyken herkese cevap verir</small></span><input type="checkbox" class="sw" data-quick="replyMode" data-on="izinli" data-off="herkes"></label>
-        <label class="row-sw"><span class="t">Rakip fiyatlarını bana gönder<small>Müşteri fiyat sorduğunda rakipleri tarar</small></span><input type="checkbox" class="sw" data-quick="priceWatch"></label>
-        <label class="row-sw"><span class="t">Bekleyen siparişi hatırlat<small>Onaylamadığın siparişi tekrar bildirir</small></span><input type="checkbox" class="sw" data-quick="remindEnabled"></label>
-        <label class="row-sw"><span class="t">Günlük sunum<small>Her gün işlerin özetini anlatır</small></span><input type="checkbox" class="sw" data-quick="summaryEnabled"></label>
-        <label class="row-sw"><span class="t">Sabah ajandası<small>Her sabah günün işlerini gönderir</small></span><input type="checkbox" class="sw" data-quick="briefEnabled"></label>
-      </div>
       <div class="list">
         <button class="linkrow" type="button" id="summaryNow"><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Sunumu şimdi gönder<small id="summaryNote" role="status">İşlerin durumunu WhatsApp'tan hemen anlatır</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="servis"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Servis ve garanti<small id="servisNote">Tamirdeki cihazlar, garanti kayıtları</small></span><span class="chev"></span></button>
@@ -362,7 +353,7 @@
 
       <div class="list">
         <details class="sect">
-          <summary><span class="tile" style="--c:#0071e3"><svg class="icon"><use href="#i-store"/></svg></span><span class="t">İşletme<small>İş türü, ad, bilgiler, konuşma tarzı</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#0071e3"><svg class="icon"><use href="#i-store"/></svg></span><span class="t">İşletme<small>İş türü, bilgiler, çalışma saatleri, ödeme</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="field" style="margin-top:4px">Bot hangi iş için kullanılacak?</label>
             <div class="types" id="types"></div>
@@ -388,10 +379,33 @@
               <span class="note">Örn. "Müşteriye 'siz' diye hitap et", "Toptan satış sorulursa bana aktar".</span>
               <textarea id="extraInstructions" style="min-height:76px"></textarea>
             </label>
-            <label class="row-sw"><span class="t">İnsan gibi yazsın<small>"yazıyor…" görünür, uzun cevap birkaç mesaja bölünür</small></span><input type="checkbox" class="sw" id="humanTyping"></label>
+            <label class="row-sw"><span class="t">Uzun cevabı birkaç mesaja böl<small>Kapalıyken cevap tek mesajda gider</small></span><input type="checkbox" class="sw" id="humanTyping"></label>
+            <label class="row-sw"><span class="t">Müşterinin dilinde cevap ver<small>İngilizce, Rusça, Arapça… Hazır bildirimler de çevrilir</small></span><input type="checkbox" class="sw" id="multiLang"></label>
+            <p class="subhead">Çalışma saatleri</p>
+            <label class="row-sw"><span class="t">Çalışma saatlerini kullan</span><input type="checkbox" class="sw" id="hoursEnabled"></label>
+            <div id="hoursFields">
+              <div class="row">
+                <label class="field">Açılış <input type="time" id="hoursStart"></label>
+                <label class="field">Kapanış <input type="time" id="hoursEnd"></label>
+              </div>
+              <div class="days" id="hoursDays" role="group" aria-label="Çalışılan günler"></div>
+              <label class="field">Mesai dışında
+                <select id="hoursMode">
+                  <option value="note">Bot cevap versin, mesai dışı olduğunu belirtsin</option>
+                  <option value="message">Yalnızca aşağıdaki mesajı göndersin</option>
+                </select>
+              </label>
+              <label class="field">Mesai dışı mesajı
+                <textarea id="hoursMessage" style="min-height:70px"></textarea>
+              </label>
+            </div>
+            <p class="subhead">Ödeme</p>
+            <label class="field">Ödeme bilgileri (IBAN vb.)
+              <span class="note">Müşteri havale/EFT isterse bot bunu paylaşır; dekont gelince sana haber verir.</span>
+              <textarea id="paymentInfo" style="min-height:76px" placeholder="Banka: …&#10;IBAN: TR…&#10;Alıcı: …"></textarea>
+            </label>
           </div>
         </details>
-
         <details class="sect">
           <summary><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-globe"/></svg></span><span class="t">Web sitesi ve ürünler<small>Botun fiyat ve stok için baktığı site</small></span><span class="chev"></span></summary>
           <div class="sect-body">
@@ -432,9 +446,8 @@
             <label class="row-sw"><span class="t">Özellik sorularında internette ara<small>Renk, hafıza, teknik özellik. Fiyat yalnızca sitenden alınır</small></span><input type="checkbox" class="sw" id="webSearch"></label>
           </div>
         </details>
-
         <details class="sect">
-          <summary><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-tag"/></svg></span><span class="t">Rakipler ve fiyat takibi<small>Rakip mağazaların fiyatlarını tara</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-tag"/></svg></span><span class="t">Fiyatlar ve rakipler<small>Rakip fiyatları, taksit, döviz kuru</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="row-sw"><span class="t">Müşteri fiyat sorduğunda rakip fiyatlarını bana gönder<small>"Bizde şu kadar, rakipte şu kadar" diye WhatsApp'tan bildirir</small></span><input type="checkbox" class="sw" id="priceWatch"></label>
             <label class="field">Rakip mağazaların siteleri
@@ -449,9 +462,20 @@
               <span class="note">Virgülle ayır, en fazla 3.</span>
               <input type="text" id="competitorWatch" placeholder="iPhone 16 128 GB, Samsung Galaxy S25">
             </label>
+            <p class="subhead">Taksit ve döviz</p>
+            <label class="field">Taksit oranları
+              <span class="note">Ay sayısı ve vade farkı yüzdesi; örn. 3:5, 6:12, 9:18. Boşsa bot taksit hesaplamaz.</span>
+              <input type="text" id="installments" placeholder="3:5, 6:12, 9:18">
+            </label>
+            <label class="field">Fiyatlarda kullandığın döviz
+              <select id="currencyCode"><option value="USD">Dolar (USD)</option><option value="EUR">Euro (EUR)</option><option value="GBP">Sterlin (GBP)</option></select>
+            </label>
+            <label class="field">Kendi kurun
+              <span class="note">Boş bırakırsan günün kuru kullanılır. <span id="rateNote"></span></span>
+              <input type="text" id="currencyRate" inputmode="decimal" placeholder="Örn. 52,50">
+            </label>
           </div>
         </details>
-
         <details class="sect">
           <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-mic"/></svg></span><span class="t">Sesli asistan<small>Sesli mesajla yönet, sesli cevap al</small></span><span class="chev"></span></summary>
           <div class="sect-body">
@@ -485,7 +509,6 @@
             </details>
           </div>
         </details>
-
         <details class="sect">
           <summary><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-people"/></svg></span><span class="t">Kimlere cevap verilsin?<small>İzinli kişiler, cevap verilmeyecekler</small></span><span class="chev"></span></summary>
           <div class="sect-body">
@@ -515,7 +538,6 @@
             <label class="row-sw"><span class="t">Grup mesajlarına da cevap ver<small>Önerilmez</small></span><input type="checkbox" class="sw" id="replyInGroups"></label>
           </div>
         </details>
-
         <details class="sect">
           <summary><span class="tile" style="--c:#ff3b30"><svg class="icon"><use href="#i-bell"/></svg></span><span class="t">Bildirimler ve hatırlatmalar<small>Sipariş bildirimi, günlük sunum, saat</small></span><span class="chev"></span></summary>
           <div class="sect-body">
@@ -550,46 +572,10 @@
           </div>
         </details>
 
-        <details class="sect">
-          <summary><span class="tile" style="--c:#5ac8fa"><svg class="icon"><use href="#i-clock"/></svg></span><span class="t">Çalışma saatleri<small>Mesai dışında botun davranışı</small></span><span class="chev"></span></summary>
-          <div class="sect-body">
-            <label class="row-sw"><span class="t">Çalışma saatlerini kullan</span><input type="checkbox" class="sw" id="hoursEnabled"></label>
-            <div id="hoursFields">
-              <div class="row">
-                <label class="field">Açılış <input type="time" id="hoursStart"></label>
-                <label class="field">Kapanış <input type="time" id="hoursEnd"></label>
-              </div>
-              <div class="days" id="hoursDays" role="group" aria-label="Çalışılan günler"></div>
-              <label class="field">Mesai dışında
-                <select id="hoursMode">
-                  <option value="note">Bot cevap versin, mesai dışı olduğunu belirtsin</option>
-                  <option value="message">Yalnızca aşağıdaki mesajı göndersin</option>
-                </select>
-              </label>
-              <label class="field">Mesai dışı mesajı
-                <textarea id="hoursMessage" style="min-height:70px"></textarea>
-              </label>
-            </div>
-          </div>
-        </details>
+
 
         <details class="sect">
-          <summary><span class="tile" style="--c:#30b0c7"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Ödeme ve müşteri takibi<small>IBAN, sipariş vermeyene hatırlatma</small></span><span class="chev"></span></summary>
-          <div class="sect-body">
-            <label class="field" style="margin-top:4px">Ödeme bilgileri (IBAN vb.)
-              <span class="note">Müşteri havale/EFT isterse bot bunu paylaşır; dekont gelince sana haber verir.</span>
-              <textarea id="paymentInfo" style="min-height:76px" placeholder="Banka: …&#10;IBAN: TR…&#10;Alıcı: …"></textarea>
-            </label>
-            <label class="row-sw"><span class="t">Ürün sorup sipariş vermeyene bir kez yaz<small>Yalnızca gündüz ve mesai içinde</small></span><input type="checkbox" class="sw" id="followEnabled"></label>
-            <div id="followFields">
-              <label class="field">Kaç saat sonra? <input type="number" id="followHours" min="1" max="72" inputmode="numeric"></label>
-              <label class="field">Mesaj <textarea id="followMessage" style="min-height:60px"></textarea></label>
-            </div>
-          </div>
-        </details>
-
-        <details class="sect">
-          <summary><span class="tile" style="--c:#ff9f0a"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Satışı artır<small>Benzer ürün, yanında satış, yabancı dil, sadık müşteri</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#ff9f0a"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Satış<small>Benzer ürün, indirim, müşteri takibi, takas</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="row-sw"><span class="t">Stokta yoksa benzerini öner<small>Sorulan ürün yoksa stokta olan benzerlerini sunar</small></span><input type="checkbox" class="sw" id="altEnabled"></label>
             <label class="row-sw"><span class="t">Yanında ürün öner<small>Telefon soran müşteriye kılıf, cam gibi</small></span><input type="checkbox" class="sw" id="crossEnabled"></label>
@@ -597,31 +583,21 @@
               <span class="note">Her satır: ürün kelimeleri : önerilecekler. Örn. telefon, iphone: kılıf, ekran koruyucu</span>
               <textarea id="crossRules" style="min-height:80px" spellcheck="false"></textarea>
             </label>
-            <label class="row-sw"><span class="t">Müşterinin dilinde cevap ver<small>İngilizce, Rusça, Arapça… Hazır bildirimler de çevrilir</small></span><input type="checkbox" class="sw" id="multiLang"></label>
             <label class="row-sw"><span class="t">Sadık müşteri indirimi<small>Daha önce alışverişi tamamlanmış müşteriye</small></span><input type="checkbox" class="sw" id="loyEnabled"></label>
             <label class="field">Kaç alışverişten sonra? <input type="number" id="loyMin" min="1" max="50" inputmode="numeric"></label>
             <label class="field">İndirim yüzdesi <input type="number" id="loyPercent" min="1" max="50" inputmode="numeric"></label>
-          </div>
-        </details>
-        <details class="sect">
-          <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Taksit, döviz ve takas<small>Taksit oranları, kur, stok haberi, kaçan satış raporu</small></span><span class="chev"></span></summary>
-          <div class="sect-body">
-            <label class="field" style="margin-top:4px">Taksit oranları
-              <span class="note">Ay sayısı ve vade farkı yüzdesi; örn. 3:5, 6:12, 9:18. Boşsa bot taksit hesaplamaz.</span>
-              <input type="text" id="installments" placeholder="3:5, 6:12, 9:18">
-            </label>
-            <label class="field">Fiyatlarda kullandığın döviz
-              <select id="currencyCode"><option value="USD">Dolar (USD)</option><option value="EUR">Euro (EUR)</option><option value="GBP">Sterlin (GBP)</option></select>
-            </label>
-            <label class="field">Kendi kurun
-              <span class="note">Boş bırakırsan günün kuru kullanılır. <span id="rateNote"></span></span>
-              <input type="text" id="currencyRate" inputmode="decimal" placeholder="Örn. 52,50">
-            </label>
+            <p class="subhead">Müşteri takibi</p>
+            <label class="row-sw"><span class="t">Ürün sorup sipariş vermeyene bir kez yaz<small>Yalnızca gündüz ve mesai içinde</small></span><input type="checkbox" class="sw" id="followEnabled"></label>
+            <div id="followFields">
+              <label class="field">Kaç saat sonra? <input type="number" id="followHours" min="1" max="72" inputmode="numeric"></label>
+              <label class="field">Mesaj <textarea id="followMessage" style="min-height:60px"></textarea></label>
+            </div>
             <label class="row-sw"><span class="t">Stok gelince bekleyene haber ver<small>Ürün siteye düşünce bot kendiliğinden yazar</small></span><input type="checkbox" class="sw" id="stockAlert"></label>
-            <label class="row-sw"><span class="t">Takas ve ikinci el talebi al<small>Bot bilgileri toplar, teklifi sen verirsin</small></span><input type="checkbox" class="sw" id="tradeEnabled"></label>
-            <label class="field">Takas koşulların <textarea id="tradeInfo" style="min-height:60px" placeholder="Örn. Yalnızca Apple ve Samsung alıyoruz. Ekranı kırık cihaz almıyoruz."></textarea></label>
             <label class="row-sw"><span class="t">Haftalık kaçan satış raporu<small>Sorup almayanlar, sitede olmayanlar</small></span><input type="checkbox" class="sw" id="lostEnabled"></label>
             <label class="field">Rapor hangi gün gelsin? <select id="lostDay"><option value="1">Pazartesi</option><option value="2">Salı</option><option value="3">Çarşamba</option><option value="4">Perşembe</option><option value="5">Cuma</option><option value="6">Cumartesi</option><option value="0">Pazar</option></select></label>
+            <p class="subhead">Takas ve kampanya</p>
+            <label class="row-sw"><span class="t">Takas ve ikinci el talebi al<small>Bot bilgileri toplar, teklifi sen verirsin</small></span><input type="checkbox" class="sw" id="tradeEnabled"></label>
+            <label class="field">Takas koşulların <textarea id="tradeInfo" style="min-height:60px" placeholder="Örn. Yalnızca Apple ve Samsung alıyoruz. Ekranı kırık cihaz almıyoruz."></textarea></label>
             <label class="field">Günde en çok kaç kişiye kampanya gitsin? <input type="number" id="promoMax" min="1" max="200" inputmode="numeric"></label>
           </div>
         </details>
@@ -717,7 +693,6 @@
 
       <div class="list">
         <button class="linkrow" type="button" data-tab="bilgi"><span class="tile" style="--c:#ffcc00"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Botun öğrendikleri<small>Senin verdiğin cevaplardan öğrenir</small></span><span class="badge hidden" id="learnBadge"></span><span class="chev"></span></button>
-        <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
       </div>
 
       <div class="foot">

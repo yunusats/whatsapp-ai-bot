@@ -44,13 +44,16 @@ export async function alternativesFor(query, items, search) {
   const known = new Set(items.map((p) => lower(p.ad)));
   const refPrice = items.map((p) => parseAmount(p.fiyat)).find((n) => Number.isFinite(n) && n > 0);
   const out = [];
-  let searches = 0;
-  for (let len = tokens.length - 1; len >= minLen && searches < 3 && out.length < 3; len--) {
+  const queries = [];
+  for (let len = tokens.length - 1; len >= minLen && queries.length < 3; len--) {
     const q = tokens.slice(0, len).join(" ");
     if (q.length < 2 || tried.has(lower(q))) continue;
     tried.add(lower(q));
-    searches++;
-    for (const p of await cachedSearch(search, q)) {
+    queries.push(q);
+  }
+  // Aramalar ayni anda yapilir (musteri beklemesin); sonuclar en dar aramadan genise dogru birlestirilir
+  for (const found of await Promise.all(queries.map((q) => cachedSearch(search, q)))) {
+    for (const p of found) {
       if (p.stokta === false || known.has(lower(p.ad))) continue;
       known.add(lower(p.ad));
       out.push(p);
@@ -87,19 +90,23 @@ export async function crossSellFor(query, items, search, rulesText = getSettings
   const rule = parseCrossRules(rulesText).find((r) => r.keys.some((k) => hay.includes(k)));
   if (!rule) return [];
   const main = new Set(items.map((p) => lower(p.ad)));
+  // Aksesuarlar ayni anda aranir (musteri beklemesin)
+  const picks = await Promise.all(
+    rule.items.slice(0, 3).map(async (term) => {
+      const termWords = words(term);
+      // Aksesuarin adinda aksesuar kelimesi gecmeli (arama motoru telefonun kendisini dondurebilir)
+      const fits = (p) => p.stokta !== false && !main.has(lower(p.ad)) && termWords.some((w) => w.length >= 3 && lower(p.ad).includes(w));
+      let pick = (await cachedSearch(search, `${term} ${query}`)).find(fits);
+      let uyum = "bu ürün için arandı";
+      if (!pick) {
+        pick = (await cachedSearch(search, term)).find(fits);
+        uyum = "genel arama: bu modele uyduğunu teyit etmeden kesin konuşma";
+      }
+      return pick ? { ...brief(pick), uyum } : null;
+    }),
+  );
   const out = [];
-  for (const term of rule.items.slice(0, 3)) {
-    const termWords = words(term);
-    // Aksesuarin adinda aksesuar kelimesi gecmeli (arama motoru telefonun kendisini dondurebilir)
-    const fits = (p) => p.stokta !== false && !main.has(lower(p.ad)) && termWords.some((w) => w.length >= 3 && lower(p.ad).includes(w));
-    let pick = (await cachedSearch(search, `${term} ${query}`)).find(fits);
-    let uyum = "bu ürün için arandı";
-    if (!pick) {
-      pick = (await cachedSearch(search, term)).find(fits);
-      uyum = "genel arama: bu modele uyduğunu teyit etmeden kesin konuşma";
-    }
-    if (pick && !out.some((o) => lower(o.ad) === lower(pick.ad))) out.push({ ...brief(pick), uyum });
-  }
+  for (const pick of picks) if (pick && !out.some((o) => lower(o.ad) === lower(pick.ad))) out.push(pick);
   return out;
 }
 
@@ -107,7 +114,7 @@ export async function crossSellFor(query, items, search, rulesText = getSettings
  * urun_ara sonucuna muadilleri ve yaninda onerilebilecek urunleri ekler.
  * Ek aramalar cevabi geciktirmesin diye sureyle sinirlidir; hata olursa sonuc oldugu gibi doner.
  */
-export async function enrichSearch(query, resultJson, search, { timeoutMs = 6000 } = {}) {
+export async function enrichSearch(query, resultJson, search, { timeoutMs = 3000 } = {}) {
   const s = getSettings();
   let data;
   try {

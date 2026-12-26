@@ -56,7 +56,7 @@ export async function checkStockAlerts({ sendToCustomer, sendToOwner, log, isBot
     const items = groups.get(key);
     let found;
     try {
-      const data = JSON.parse(await searchProducts(items[0].product));
+      const data = JSON.parse(await searchProducts(items[0].product, { fresh: true }));
       found = (data.urunler || []).find((p) => p.stokta === true && matchesProduct(items[0].product, p.ad));
     } catch {
       continue; // siteye ulasilamadi: sonraki turda yeniden denenir

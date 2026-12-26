@@ -28,12 +28,26 @@ async function request(pathname, key, body) {
   return data;
 }
 
+// Musteriye hizli cevap icin modelin "dusunme" suresi kisilir. Ayari kabul etmeyen model hatirlanir, ona gonderilmez.
+const noThinking = new Set();
+function thinkingFor(model) {
+  if (noThinking.has(model) || /^gemini-(1\.|2\.0)/.test(model)) return null;
+  if (/^gemini-2\.5/.test(model)) return /pro/.test(model) ? null : { thinkingBudget: 0 };
+  return { thinkingLevel: "low" };
+}
+
 async function generate(model, key, body) {
   const delays = retryDelays();
   for (let attempt = 0; ; attempt++) {
     try {
       return await request(`models/${encodeURIComponent(model)}:generateContent`, key, body);
     } catch (err) {
+      // Dusunme ayarini tanimayan model: ayar cikarilip ayni istek hemen yeniden gonderilir
+      if (err.status === 400 && body.generationConfig?.thinkingConfig && !/api key/i.test(err.message)) {
+        noThinking.add(model);
+        delete body.generationConfig.thinkingConfig;
+        continue;
+      }
       if (![429, 503].includes(err.status) || attempt >= delays.length) throw err;
       await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
     }
@@ -127,6 +141,8 @@ export async function runGemini({ system, tools = [], messages, maxIterations = 
     contents,
     generationConfig: { maxOutputTokens: 16000 },
   };
+  const thinking = thinkingFor(model);
+  if (thinking) body.generationConfig.thinkingConfig = thinking;
   if (tools.length) body.tools = [{ functionDeclarations: toDeclarations(tools) }];
 
   try {

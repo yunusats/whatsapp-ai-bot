@@ -327,7 +327,24 @@ async function searchGeneric(base, query, custom = (getSettings().site.searchUrl
 }
 
 // ---------- Disari acilan fonksiyonlar ----------
-export async function searchProducts(query) {
+// Ayni soru kisa surede yeniden gelirse siteye tekrar gidilmez (cevap hizlanir, site yorulmaz).
+const SEARCH_CACHE_MS = process.env.SEARCH_CACHE_MS !== undefined ? Number(process.env.SEARCH_CACHE_MS) || 0 : 60 * 1000;
+const siteCache = new Map(); // "tur|site|sorgu" -> { ts, value }
+export const clearSearchCache = () => siteCache.clear();
+async function siteSearch(type, base, query, fresh) {
+  const key = `${type}|${base}|${String(query).toLocaleLowerCase("tr").replace(/\s+/g, " ").trim()}`;
+  const hit = siteCache.get(key);
+  if (!fresh && hit && Date.now() - hit.ts < SEARCH_CACHE_MS) return structuredClone(hit.value);
+  const value = type === "generic" ? await searchGeneric(base, query) : type === "shopify" ? await searchShopify(base, query) : await searchWooCommerce(base, query);
+  if (SEARCH_CACHE_MS > 0) {
+    siteCache.set(key, { ts: Date.now(), value: structuredClone(value) });
+    if (siteCache.size > 200) siteCache.delete(siteCache.keys().next().value);
+  }
+  return value;
+}
+
+/** Urun arar. fresh: true ise onbellek kullanilmaz (stok kontrolu ve paneldeki deneme icin). */
+export async function searchProducts(query, { fresh = false } = {}) {
   const { type } = getSettings().site;
   const base = siteBase();
   // Elle girilen fiyat listesi: site yoksa tek kaynak, varsa site sonucuna eklenir
@@ -341,10 +358,10 @@ export async function searchProducts(query) {
   }
   try {
     if (type === "generic") {
-      const page = await searchGeneric(base, query);
+      const page = await siteSearch(type, base, query, fresh);
       return JSON.stringify(listed.length ? { ...page, urunler: [...(page.urunler || []), ...listed] } : page);
     }
-    const found = type === "shopify" ? await searchShopify(base, query) : await searchWooCommerce(base, query);
+    const found = await siteSearch(type, base, query, fresh);
     const names = new Set(found.map((p) => String(p.ad || "").toLocaleLowerCase("tr")));
     const items = [...found, ...listed.filter((p) => !names.has(p.ad.toLocaleLowerCase("tr")))];
     return JSON.stringify(
