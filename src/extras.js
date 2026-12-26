@@ -416,3 +416,75 @@ export function formatPriceComparison({ query, own, rivals = [], nearby = "", cu
   lines.push("_Ürünlerin aynı model olduğunu linkten kontrol et._");
   return lines.join("\n\n");
 }
+
+// ---------- Ozel yazismalar ve uyku modu ----------
+export const SLEEP_MAX_MS = 10 * 60 * 60 * 1000; // "uyandim" denmezse uyku modu on saat sonra kendiliginden biter
+
+/** Sahibinden nasil soz edilecegi: ayardaki ad ("Mustafa Bey"); yazilmamissa genel bir ifade. */
+export const ownerTitle = (settings = getSettings()) => String(settings.ownerName || "").trim() || "İşletme sahibi";
+
+/** Ozel yazismalarda mesajin basina eklenen, botun yazdigini gosteren satir. */
+export function botLabel(settings = getSettings()) {
+  const name = String(settings.ownerName || "").trim();
+  return `🤖 _Bot yazıyor${name ? ` (${name} adına)` : ""}_`;
+}
+
+/** Modelin ozel yazisma isareti ([ÖZEL]) ve kendi yazdigi bot etiketi ayiklanir. */
+export function stripPersonalMark(text) {
+  const raw = String(text || "");
+  const personal = /\[\s*[ÖO]ZEL\s*\]/iu.test(raw);
+  const clean = raw
+    .replace(/\[\s*[ÖO]ZEL\s*\]/giu, "")
+    .replace(/^\s*🤖\s*_?Bot yazıyor[^\n]*\n+/iu, "")
+    .trim();
+  return { text: clean, personal };
+}
+
+/** Sahibinin "uyuyorum" / "uyandim" bildirimi: "uyu" | "uyan" | null. Uzun cumleler yapay zekaya birakilir. */
+export function parseSleepCommand(text) {
+  const t = String(text || "").toLocaleLowerCase("tr").replace(/[.!…,?]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 60) return null;
+  if (/^(ben |şimdi |artık )*(uyuyorum|uyuyacağım|uyucam|yatıyorum|yatacağım|uyumaya gidiyorum|yatmaya gidiyorum|iyi geceler)( |$)/u.test(t)) return "uyu";
+  if (/^(ben |şimdi )*(uyandım|kalktım|günaydın|uyanığım)( |$)/u.test(t)) return "uyan";
+  return null;
+}
+
+/** Uyku modu aciksa kaydini, degilse (ya da suresi dolduysa) null doner. */
+export function activeSleep(state = getState(), now = Date.now()) {
+  const s = state.sleep;
+  return s && s.since && now < (s.until || 0) ? s : null;
+}
+
+/** Uyku sirasinda yazan ya da arayan kisiyi kayda ekler; yeni uyku kaydini doner. */
+export function noteSleepContact(sleep, { id, name = "", phone = "", text = "", call = false }, now = Date.now()) {
+  const contacts = { ...(sleep.contacts || {}) };
+  if (!contacts[id] && Object.keys(contacts).length >= 100) return sleep;
+  const prev = contacts[id] || { name: "", phone: "", messages: 0, calls: 0, last: "", told: false };
+  contacts[id] = {
+    ...prev,
+    name: name || prev.name,
+    phone: phone || prev.phone,
+    messages: prev.messages + (call ? 0 : 1),
+    calls: prev.calls + (call ? 1 : 0),
+    last: call ? prev.last : String(text).replace(/\s+/g, " ").trim().slice(0, 120),
+    ts: now,
+  };
+  return { ...sleep, contacts };
+}
+
+/** Sahibi uyaninca gonderilen rapor: uyurken kimler yazdi, kimler aradi. */
+export function buildWakeReport(sleep, now = Date.now()) {
+  const hm = (ts) => new Date(ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const list = Object.values(sleep?.contacts || {}).sort((a, b) => a.ts - b.ts);
+  const head = `☀️ *Günaydın efendim.* Uyku modu kapandı (${hm(sleep.since)} – ${hm(now)}).`;
+  if (!list.length) return `${head}\nSiz uyurken yazan ya da arayan olmadı.`;
+  const writers = list.filter((c) => c.messages).length;
+  const callers = list.filter((c) => c.calls).length;
+  const counts = [writers && `${writers} kişi yazdı`, callers && `${callers} kişi aradı`].filter(Boolean).join(", ");
+  const lines = list.map((c) => {
+    const who = [c.name, c.phone && `+${c.phone}`].filter(Boolean).join(" · ") || "Bilinmeyen numara";
+    const what = [c.calls && `📞 ${c.calls} arama`, c.messages && `💬 ${c.messages} mesaj`].filter(Boolean).join(", ");
+    return `• *${who}*: ${what}${c.last ? `\n  "${c.last}"` : ""}`;
+  });
+  return `${head}\nSiz uyurken ${counts}:\n\n${lines.join("\n")}`;
+}

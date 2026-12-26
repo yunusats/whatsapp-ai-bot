@@ -39,12 +39,14 @@ import {
   setChatBot,
   sendManual,
   startDailySummary,
+  setSleep,
+  isSleeping,
   notifyCustomer,
   sendDailyReport,
 } from "./whatsapp.js";
 import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
-import { parseWhen } from "./extras.js";
+import { parseWhen, botLabel } from "./extras.js";
 
 const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
 import { ordersToCsv, isWithinHours, VOICE_PROVIDERS, parseAllowList, formatAllowList } from "./extras.js";
@@ -121,7 +123,17 @@ app.get("/api/status", (req, res) => {
     withinHours: isWithinHours(),
     botTime: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
     agendaCount: getAgenda().filter((a) => !a.done).length,
+    sleeping: isSleeping(),
   });
+});
+
+// Uyku modu: acikken yazan ve arayanlara sahibinin uyudugu soylenir, kapaninca rapor WhatsApp'tan gonderilir
+app.post("/api/sleep", async (req, res) => {
+  const on = req.body?.on === true;
+  const was = isSleeping();
+  const message = setSleep(on);
+  if (!on && was) await sendToOwner(message);
+  res.json({ sleeping: isSleeping(), message });
 });
 
 app.get("/api/presets", (req, res) => {
@@ -133,12 +145,13 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch", "personalMode"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
+  if (typeof body.ownerName === "string") patch.ownerName = body.ownerName.replace(/[\n\r"*_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
   if (typeof body.location === "string") patch.location = body.location.replace(/[\n\r"]/g, " ").trim().slice(0, 80);
   if (["herkes", "izinli"].includes(body.replyMode)) patch.replyMode = body.replyMode;
   if (typeof body.allowNumbers === "string") patch.allowNumbers = formatAllowList(parseAllowList(body.allowNumbers.slice(0, 20000)).slice(0, 500));
@@ -330,7 +343,7 @@ app.post("/api/test-chat", async (req, res) => {
     },
   });
   if (result.text) appendHistory(TEST_CHAT, "assistant", result.text);
-  res.json({ ...result, events });
+  res.json({ ...result, text: result.personal ? `${botLabel()}\n${result.text}` : result.text, events });
 });
 
 // QR yerine telefon numarasiyla baglama (bot ile WhatsApp ayni telefondaysa QR okutulamaz).

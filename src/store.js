@@ -58,6 +58,8 @@ export const DEFAULT_SETTINGS = {
   competitors: "", // rakip siteler (satir basina bir adres)
   priceWatch: true, // musteri urun/fiyat sordugunda rakip fiyatlarini sahibine gonder
   location: "", // isletmenin konumu (sehir/ilce): yakindaki magazalarin fiyat aramasi icin
+  ownerName: "", // sahibinden nasil soz edilecegi ("Mustafa Bey")
+  personalMode: false, // numara ozel yazismalar icin de kullaniliyor: arkadasca yazana arkadasca, "Bot yaziyor" etiketiyle cevap
   competitorWatch: "", // gunluk sunumda rakip fiyati bakilacak urunler (virgulle)
   pauseAfterHumanMinutes: 30,
   historyLimit: 20,

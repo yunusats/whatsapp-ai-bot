@@ -221,6 +221,7 @@
   <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11"/></symbol>
 </svg>
 
@@ -288,8 +289,13 @@
         </div>
       </div>
 
+      <div class="list">
+        <label class="row-sw"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-moon"/></svg></span><span class="t">Uyuyorum<small>Yazan ve arayanlara uyuduğunu söyler, uyanınca kimlerin aradığını bildirir</small></span><input type="checkbox" class="sw" id="sleepSwitch"></label>
+      </div>
+
       <h2 class="group-title">Hızlı ayarlar</h2>
       <div class="list">
+        <label class="row-sw"><span class="t">Arkadaşlara arkadaşça cevap ver<small>Mesajın başında "Bot yazıyor" görünür</small></span><input type="checkbox" class="sw" data-quick="personalMode"></label>
         <label class="row-sw"><span class="t">Sesli asistan<small>Sesli mesajını dinler, sesli cevap verir</small></span><input type="checkbox" class="sw" data-quick="vaEnabled"></label>
         <label class="row-sw"><span class="t">Yalnızca izin verdiklerime cevap ver<small>Kapalıyken herkese cevap verir</small></span><input type="checkbox" class="sw" data-quick="replyMode" data-on="izinli" data-off="herkes"></label>
         <label class="row-sw"><span class="t">Rakip fiyatlarını bana gönder<small>Müşteri fiyat sorduğunda rakipleri tarar</small></span><input type="checkbox" class="sw" data-quick="priceWatch"></label>
@@ -470,7 +476,12 @@
         <details class="sect">
           <summary><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-people"/></svg></span><span class="t">Kimlere cevap verilsin?<small>İzinli kişiler, cevap verilmeyecekler</small></span><span class="chev"></span></summary>
           <div class="sect-body">
-            <label class="field" style="margin-top:4px">Cevap verilecek kişiler
+            <label class="row-sw"><span class="t">Bu numarayı özel yazışmalarım için de kullanıyorum<small>Arkadaşça yazana arkadaşça cevap verir ve mesajın başına "Bot yazıyor" ekler; iş için yazanlara iş kuralları geçerli</small></span><input type="checkbox" class="sw" id="personalMode"></label>
+            <label class="field">Bot senden nasıl söz etsin?
+              <span class="note">"… şu anda uyuyor, uyanınca sizi arayacak" gibi cümlelerde kullanılır.</span>
+              <input type="text" id="ownerName" maxlength="40" placeholder="Örn. Mustafa Bey">
+            </label>
+            <label class="field">Cevap verilecek kişiler
               <select id="replyMode">
                 <option value="herkes">Herkese cevap ver</option>
                 <option value="izinli">Yalnızca izin verdiğim numaralara</option>
@@ -780,6 +791,8 @@ async function refreshStatus() {
   $("pairResult").classList.toggle("hidden", !st.pairingCode);
   $("pairCode").textContent = st.pairingCode || "";
   if (ok && st.withinHours === false) $("connText").textContent += " Şu an mesai dışı.";
+  if (st.sleeping) $("connText").textContent += " Uyku modu açık.";
+  if (document.activeElement !== $("sleepSwitch")) $("sleepSwitch").checked = Boolean(st.sleeping);
   renderPower(st.botEnabled, ok);
   if (currentTab === "sohbetler") loadChats().catch(() => {});
   if (document.activeElement !== $("botEnabled")) $("botEnabled").checked = st.botEnabled;
@@ -793,6 +806,14 @@ async function refreshStatus() {
       el("time", { textContent: new Date(l.ts).toLocaleTimeString("tr-TR") }), el("span", { textContent: l.text }))
   ) : [el("li", {}, el("span", { textContent: "Henüz hareket yok." }))]));
 }
+$("sleepSwitch").addEventListener("change", async (e) => {
+  try {
+    const r = await api("/api/sleep", { on: e.target.checked });
+    toast(r.sleeping ? "Uyku modu açıldı" : "Uyku modu kapandı");
+  } catch { toast("Değiştirilemedi", true); }
+  e.target.blur();
+  refreshStatus();
+});
 let lastConnected = false;
 function renderPower(enabled, connected = lastConnected) {
   lastConnected = connected;
@@ -1064,6 +1085,7 @@ function fillSettings(s) {
   $("replyMode").value = s.replyMode; $("allowNumbers").value = s.allowNumbers;
   $("competitors").value = s.competitors; $("competitorWatch").value = s.competitorWatch;
   $("priceWatch").checked = s.priceWatch; $("location").value = s.location;
+  $("personalMode").checked = s.personalMode; $("ownerName").value = s.ownerName;
   $("vaEnabled").checked = s.voiceAssistant.enabled; $("vaReply").value = s.voiceAssistant.reply;
   $("vaVoice").dataset.value = s.voiceAssistant.voice; $("vaVoice").value = s.voiceAssistant.voice; loadVoiceStatus();
   $("webSearch").checked = s.webSearch; $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
@@ -1097,6 +1119,7 @@ function readSettings() {
     replyMode: $("replyMode").value, allowNumbers: $("allowNumbers").value,
     competitors: $("competitors").value, competitorWatch: $("competitorWatch").value,
     priceWatch: $("priceWatch").checked, location: $("location").value,
+    personalMode: $("personalMode").checked, ownerName: $("ownerName").value,
     voiceAssistant: { enabled: $("vaEnabled").checked, reply: $("vaReply").value, voice: $("vaVoice").value || $("vaVoice").dataset.value },
     assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },

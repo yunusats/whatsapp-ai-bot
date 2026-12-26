@@ -51,6 +51,13 @@ import {
   isBriefDue,
   splitReply,
   typingDelay,
+  parseSleepCommand,
+  activeSleep,
+  noteSleepContact,
+  buildWakeReport,
+  botLabel,
+  ownerTitle,
+  SLEEP_MAX_MS,
 } from "./extras.js";
 
 const AUTH_DIR = path.join(DATA_DIR, "auth");
@@ -210,10 +217,71 @@ async function sendVoice(jid, text) {
   }
 }
 
+// ---------- Uyku modu ----------
+const SLEEP_GRACE_MS = 10 * 60 * 1000; // "uyuyorum" dedikten sonra sahibinin son yazismalari uyanma sayilmaz
+
+/** Uyku modunu acar ya da kapatir; sahibine gosterilecek metni doner (kapanirken: kimler yazdi, kimler aradi). */
+export function setSleep(on, now = Date.now()) {
+  const current = getState().sleep;
+  if (on) {
+    if (activeSleep()) return `🌙 Uyku modu zaten açık efendim. Uyanınca "uyandım" yazmanız yeterli.`;
+    setState({ sleep: { since: now, until: now + SLEEP_MAX_MS, contacts: {} } });
+    log("Uyku modu açıldı");
+    return `🌙 İyi uykular efendim. Yazan ve arayanlara uyuduğunuzu, uyanınca döneceğinizi söyleyeceğim. Uyanınca "uyandım" yazmanız yeterli; kimlerin yazdığını ve aradığını o zaman bildiririm.`;
+  }
+  if (!current) return "Uyku modu zaten kapalı efendim.";
+  setState({ sleep: null });
+  log("Uyku modu kapandı");
+  return buildWakeReport(current, now);
+}
+
+export const isSleeping = () => Boolean(activeSleep());
+
+/** Sahibinin yazdigi metin uyku bildirimi mi? ("gunaydin" yalnizca uyku modu acikken sayilir) */
+function sleepIntent(text) {
+  const cmd = parseSleepCommand(text);
+  return cmd === "uyu" || (cmd === "uyan" && getState().sleep) ? cmd : null;
+}
+
+/** Uyku modunda gelen arama: kayda gecer, arayana bir kez bilgi mesaji gonderilir. */
+async function handleCall(call) {
+  if (call.status !== "offer" || call.isGroup) return;
+  const sleeping = activeSleep();
+  const jid = call.chatId || call.from;
+  if (!sleeping || !jid) return;
+  const settings = getSettings();
+  const phone = phoneOf(call.callerPn) || phoneOf(jid);
+  const first = !sleeping.contacts?.[jid]?.told;
+  const ignored = String(settings.ignoreNumbers || "").split(/[\s,;]+/).map(digits).filter(Boolean);
+  const mayWrite =
+    settings.botEnabled &&
+    !isBotOff(jid) &&
+    !(phone && ignored.includes(phone)) &&
+    (settings.replyMode !== "izinli" || isAllowedNumber(phone, settings.allowNumbers));
+  const next = noteSleepContact(sleeping, { id: jid, name: getChat(jid)?.name || "", phone, call: true });
+  const tell = first && mayWrite && Boolean(next.contacts[jid]);
+  if (tell) next.contacts[jid].told = true;
+  setState({ sleep: next });
+  log(`Uyku modunda arama geldi: ${phone || jid}`);
+  if (!tell) return;
+  const text = `${botLabel()}\n${ownerTitle()} şu anda uyuyor. Aradığınızı kendisine bildireceğim; uyandığında sizi arayacak ya da yazacak.`;
+  await sendText(jid, text);
+  if (getChat(jid)) {
+    appendHistory(jid, "assistant", text);
+    touchChat(jid, { lastTs: Date.now(), lastText: text, lastRole: "assistant" });
+  }
+}
+
 let adminTurns = []; // sahiple son konusma: { role, content, ts }
 
 async function runAdmin(jid, command, { spoken = false } = {}) {
   log(`Yönetim komutu${spoken ? " (sesli)" : ""}: ${command.slice(0, 80)}`);
+  // "uyuyorum" / "uyandim": yapay zekaya gitmeden dogrudan islenir
+  const sleepCmd = sleepIntent(command);
+  if (sleepCmd) {
+    await sendText(jid, setSleep(sleepCmd === "uyu"));
+    return;
+  }
   adminTurns = adminTurns.filter((t) => Date.now() - t.ts < ADMIN_HISTORY_MS).slice(-8);
   const result = await generateAdminReply({
     text: command,
@@ -221,6 +289,7 @@ async function runAdmin(jid, command, { spoken = false } = {}) {
     history: adminTurns.map(({ role, content }) => ({ role, content })),
     onOrderUpdate: (order, kind) => notifyCustomer(order, kind),
     onSendToCustomer: (target, text) => sendToCustomer(target, text),
+    onSleep: (on) => setSleep(on),
   });
   if (result.text) {
     adminTurns.push({ role: "user", content: command.slice(0, 2000), ts: Date.now() }, { role: "assistant", content: result.text.slice(0, 2000), ts: Date.now() });
@@ -328,7 +397,8 @@ async function runChat(jid) {
       // Mesai disi: ya sabit mesaj (AI'siz) ya da AI'ya not
       let awayNote;
       if (!isWithinHours()) {
-        if (settings.hours.mode === "message") {
+        // Ozel yazisma ya da uyku modu varken sabit mesai mesaji yerine yapay zeka cevap verir
+        if (settings.hours.mode === "message" && !settings.personalMode && !activeSleep()) {
           const awaySent = getState().awaySent || {};
           if (Date.now() - (awaySent[jid] || 0) > AWAY_MESSAGE_GAP_MS) {
             await sendText(jid, settings.hours.message);
@@ -382,7 +452,12 @@ async function runChat(jid) {
           }
           if (!sent) await sendToOwner(text);
         },
-        onHandoff: async ({ reason, summary }) => {
+        onHandoff: async ({ reason, summary, personal }) => {
+          if (personal) {
+            log(`Özel mesaj iletildi (${label()})`);
+            await sendToOwner(`💬 *Özel mesaj*\n👤 ${c.meta.name ? `${c.meta.name} · ` : ""}${label()}\n${summary || reason}`);
+            return;
+          }
           bumpStat("handoffs");
           log(`Yetkiliye aktarıldı (${label()}): ${reason}`);
           await sendToOwner(
@@ -408,7 +483,9 @@ async function runChat(jid) {
       if (!getSettings().botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
       // Musteri sesli yazdiysa ve ayar aciksa cevap sesli de gonderilir
       if (settings.voiceAssistant.reply === "herkes" && getHistory(jid).filter((m) => m.role === "user").at(-1)?.voice) await sendVoice(jid, result.text);
-      await sendHuman(jid, result.text);
+      // Ozel yazismada mesajin basinda botun yazdigi gorunur
+      if (result.personal && !getChat(jid)?.personal) touchChat(jid, { personal: true });
+      await sendHuman(jid, result.personal ? `${botLabel()}\n${result.text}` : result.text);
       appendHistory(jid, "assistant", result.text);
       touchChat(jid, { lastTs: Date.now(), lastText: result.text, lastRole: "assistant" });
       bumpStat("replies");
@@ -475,10 +552,13 @@ async function handleIncoming(msg) {
         if (settings.voiceAssistant.enabled && canTranscribe()) await runVoiceCommand(msg, content, jid);
         return;
       }
-      const command = adminCommand(plainText);
+      const command = adminCommand(plainText) || (sleepIntent(plainText) ? plainText : null);
       if (command) await runAdmin(jid, command);
       return;
     }
+    // Sahibi telefondan birine yazdiysa uyanmistir: uyku modu kapanir, rapor gonderilir
+    const asleep = activeSleep();
+    if (asleep && Date.now() - asleep.since > SLEEP_GRACE_MS) await sendToOwner(setSleep(false));
     if (!getChat(jid)) return; // musteri sohbeti degil (ornegin sahibin kendi yazismalari)
     pauseForHuman(jid);
     captureLearning(jid, plainText);
@@ -515,6 +595,8 @@ async function handleIncoming(msg) {
   touchChat(jid, { phone, name: c.meta.name, lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "user" });
   bumpStat("customers", jid);
   sock?.readMessages([msg.key]).catch(() => {});
+  const sleeping = activeSleep();
+  if (sleeping && !isJidGroup(jid)) setState({ sleep: noteSleepContact(sleeping, { id: jid, name: c.meta.name, phone, text }) });
 
   if (!settings.botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
   clearTimeout(c.timer);
@@ -612,6 +694,11 @@ export async function startWhatsApp() {
     }
   });
 
+  socket.ev.on("call", (calls) => {
+    if (myGeneration !== generation) return;
+    for (const call of calls) handleCall(call).catch((err) => log(`Arama işlenemedi: ${err.message}`, "error"));
+  });
+
   socket.ev.on("messages.upsert", ({ messages, type }) => {
     if (myGeneration !== generation || (type !== "notify" && type !== "append")) return;
     for (const msg of messages) {
@@ -654,6 +741,8 @@ export function startDailySummary() {
     if (state.connection !== "bagli" || busy) return;
     busy = true;
     try {
+      // "Uyandim" denmediyse uyku modu suresi dolunca kendiliginden kapanir
+      if (getState().sleep && !activeSleep()) await sendToOwner(setSleep(false));
       await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
       await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
       await remindOrders().catch((err) => log(`Sipariş hatırlatması gönderilemedi: ${err.message}`, "error"));
