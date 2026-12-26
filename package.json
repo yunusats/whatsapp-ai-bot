@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-ai-chatbot",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "WhatsApp AI chatbot: mesajlara cevap verir, web sitesinden urun kontrol eder, siparis alir.",
   "type": "module",
   "private": true,

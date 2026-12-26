@@ -152,12 +152,18 @@ async function sendToCustomer(jid, text) {
   }
 }
 
-export async function sendToOwner(text) {
+/** Bildirimlerin gidecegi sohbet: ayarlardaki numara; yazilmamissa botun bagli oldugu numara ("Kendine mesaj"). */
+function ownerJid() {
   const s = getSettings();
-  const number = digits(s.ownerNumber);
-  if (!s.notifyOwner || !number) return false;
+  const number = digits(s.ownerNumber) || state.me?.number;
+  return s.notifyOwner && number ? `${number}@s.whatsapp.net` : null;
+}
+
+export async function sendToOwner(text) {
+  const jid = ownerJid();
+  if (!jid) return false;
   try {
-    await sendText(`${number}@s.whatsapp.net`, text);
+    await sendText(jid, text);
     return true;
   } catch (err) {
     log(`Sahibe bildirim gönderilemedi: ${err.message}`, "error");
@@ -359,12 +365,12 @@ async function runChat(jid) {
           log(`Ödeme bildirimi (${label()})${order ? ` #${order.no}` : ""}`);
           const text = `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
           const receipt = getHistory(jid).filter((m) => m.role === "user" && m.image).at(-1);
-          const owner = digits(getSettings().ownerNumber);
+          const owner = ownerJid();
           let sent = false;
-          if (receipt && owner && getSettings().notifyOwner) {
+          if (receipt && owner) {
             try {
               const data = fs.readFileSync(path.join(MEDIA_DIR, path.basename(receipt.image)));
-              await sendContent(`${owner}@s.whatsapp.net`, { image: data, mimetype: receipt.mime || "image/jpeg", caption: text });
+              await sendContent(owner, { image: data, mimetype: receipt.mime || "image/jpeg", caption: text });
               sent = true;
             } catch {
               /* gorsel gonderilemezse yalnizca metin */
@@ -642,12 +648,6 @@ export function startDailySummary() {
     }
   }, 60 * 1000);
   summaryTimer.unref();
-}
-
-function ownerJid() {
-  const s = getSettings();
-  const number = digits(s.ownerNumber);
-  return s.notifyOwner && number ? `${number}@s.whatsapp.net` : null;
 }
 
 /** Gunluk ozeti sahibine gonderir: ayar aciksa yapay zekanin anlattigi sunum (yazili + sesli), degilse duz ozet. */

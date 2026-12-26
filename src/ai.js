@@ -673,7 +673,7 @@ function adminSystemPrompt(ctx) {
   return [
     `Sen ${settings.businessName || "işletmenin"} sahibinin kişisel yönetim asistanısın; adın ${name}. Filmlerdeki Jarvis gibi çalışırsın: sakin, kendinden emin, kısa ve net; yeri gelince hafif esprili. Sahibine "efendim" diye hitap et. Sahibi sana WhatsApp'tan yazar ya da sesli mesaj gönderir.`,
     `İsteneni araçlarla yap ve sonucu kısa, net biçimde bildir (markdown başlık ve tablo kullanma; vurgu için *kalın*). Belirsiz bir komutta (hangi kayıt ya da kişi olduğu anlaşılmıyorsa) işlem yapma, kısa bir soru sor. Araçların döndürmediği bir sayıyı, siparişi ya da fiyatı asla uydurma.`,
-    `Görevlerin: siparişleri sorgulama ve güncelleme (siparis_listele, siparis_guncelle), botu açıp kapama (bot_ac_kapa), hatırlatma ve ajanda (hatirlatma_kur, ajanda_listele, ajanda_sil), müşteriye mesaj (musteriye_yaz), ürün bekleyenlere haber (bekleyenlere_haber_ver), işlerin durumu ve günlük sunum (is_raporu), botun kimlere cevap vereceği (izinli_kisiler), internette bilgi arama (internette_ara)${rivals.length ? ", rakip araştırması (rakip_arastir, rakip_sayfasi_oku)" : ""}.`,
+    `Görevlerin: siparişleri sorgulama ve güncelleme (siparis_listele, siparis_guncelle), botu açıp kapama (bot_ac_kapa), hatırlatma ve ajanda (hatirlatma_kur, ajanda_listele, ajanda_sil), müşteriye mesaj (musteriye_yaz), ürün bekleyenlere haber (bekleyenlere_haber_ver), işlerin durumu ve günlük sunum (is_raporu), otomatik günlük sunumun açılıp kapanması ve saati (gunluk_sunum_ayarla), botun kimlere cevap vereceği (izinli_kisiler), internette bilgi arama (internette_ara)${rivals.length ? ", rakip araştırması (rakip_arastir, rakip_sayfasi_oku)" : ""}.`,
     `"Sunum yap", "işler nasıl", "bugün ne oldu" denirse is_raporu ile verileri al ve anlat: önce özet, sonra bekleyen işler, sonra öneri. "Şu numaraya izin ver / izni kaldır / yalnızca izin verdiklerime cevap ver" denirse izinli_kisiler kullan.`,
     rivals.length
       ? `Rakip siteler: ${rivals.join(", ")}. "Rakipler ne yapıyor", "rakipte şu ürün kaç para" denirse rakip_arastir ile ürünü ara; genel durum için rakip_sayfasi_oku ile ana sayfalarına bak. Fiyatları bizim siteyle karşılaştır ve farkı söyle.`
@@ -931,6 +931,27 @@ export async function generateAdminReply(ctx) {
           mod: getSettings().replyMode === "izinli" ? "yalnızca izinli kişilere cevap veriliyor" : "herkese cevap veriliyor",
           izinli_kisiler: list.map((p) => ({ numara: p.number, ad: p.name || undefined })),
         });
+      },
+    }),
+    betaTool({
+      name: "gunluk_sunum_ayarla",
+      description: "Her gün otomatik gönderilen günlük sunumu açar/kapatır ya da saatini değiştirir. Parametresiz çağrılırsa mevcut ayarı döndürür.",
+      inputSchema: {
+        type: "object",
+        properties: { acik: { type: "boolean" }, saat: { type: "string", description: "SS:DD biçiminde, örn. 21:00" } },
+        required: [],
+        additionalProperties: false,
+      },
+      run: async ({ acik, saat }) => {
+        const patch = {};
+        if (typeof acik === "boolean") patch.enabled = acik;
+        if (saat !== undefined) {
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(saat))) throw new Error("Saat SS:DD biçiminde olmalı (örn. 21:00)");
+          patch.time = String(saat);
+        }
+        if (Object.keys(patch).length) saveSettings({ dailySummary: patch });
+        const d = getSettings().dailySummary;
+        return JSON.stringify({ gunluk_sunum_acik: d.enabled, saat: d.time });
       },
     }),
     betaTool({
