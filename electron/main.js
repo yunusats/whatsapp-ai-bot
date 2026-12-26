@@ -55,7 +55,7 @@ function showWindow() {
     });
     win.webContents.on("did-fail-load", () => setTimeout(() => win?.loadURL(PANEL_URL), 700));
     win.webContents.setWindowOpenHandler(({ url }) => {
-      shell.openExternal(url);
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
       return { action: "deny" };
     });
     win.loadURL(PANEL_URL);

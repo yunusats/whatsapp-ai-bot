@@ -1,4 +1,6 @@
 // Web sitesinden urun kontrolu: WooCommerce, Shopify veya genel (sayfa okuma) modu.
+import dns from "node:dns/promises";
+import net from "node:net";
 import * as cheerio from "cheerio";
 import { getSettings } from "./store.js";
 
@@ -13,14 +15,88 @@ function siteBase() {
   return url.replace(/\/+$/, "");
 }
 
-async function httpGet(url, headers = {}) {
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "application/json, text/html;q=0.9, */*;q=0.5", ...headers },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    redirect: "follow",
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
-  return res;
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // sayfa ve arama cevaplari
+const MAX_DOWNLOAD_BYTES = 6 * 1024 * 1024; // gorseller
+const MAX_REDIRECTS = 4;
+
+/** Yerel ya da ozel ag adresi mi? (bot uzerinden sunucunun ic agina istek atilmasini onlemek icin) */
+export function isPrivateAddress(ip) {
+  const v = String(ip || "").toLowerCase();
+  if (net.isIPv4(v)) {
+    const [a, b] = v.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (!net.isIPv6(v)) return true;
+  if (v.startsWith("::ffff:")) return isPrivateAddress(v.slice(7)); // IPv4 eslenmis adres (onaltilik yazim ozel sayilir)
+  return v === "::" || v === "::1" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
+}
+
+/** Adres http/https olmali ve herkese acik bir sunucuya gitmeli. ALLOW_PRIVATE_FETCH=1 yalnizca testlerde kullanilir. */
+export async function assertPublicUrl(url) {
+  const u = new URL(url);
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("Yalnızca http/https adresleri okunabilir");
+  if (process.env.ALLOW_PRIVATE_FETCH === "1") return u;
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const addresses = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
+  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new Error("Bu adres okunamaz (yerel ağ adresi)");
+  return u;
+}
+
+async function readLimited(res, max) {
+  const reader = res.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new Error("Sayfa çok büyük");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Guvenli GET: her yonlendirme adimi yeniden denetlenir (yerel ag adresi, protokol), govde boyutu sinirlidir.
+ * sameHost: yonlendirme baska bir siteye gidiyorsa reddedilir (yalnizca tek bir sitenin okunmasina izin verilen yerler icin).
+ */
+async function httpGet(url, headers = {}, { sameHost = false } = {}) {
+  const bare = (u) => u.host.replace(/^www\./, "");
+  let current = String(url);
+  const firstHost = bare(new URL(current));
+  const firstOrigin = new URL(current).origin;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const target = await assertPublicUrl(current);
+    if (sameHost && bare(target) !== firstHost) throw new Error("Sayfa başka bir siteye yönlendiriyor");
+    // Site anahtarlari (Authorization vb.) yalnizca ilk adresin sunucusuna gider; baska sunucuya yonlenirse gonderilmez
+    const extra = target.origin === firstOrigin ? headers : {};
+    const res = await fetch(current, {
+      headers: { "User-Agent": UA, Accept: "application/json, text/html;q=0.9, */*;q=0.5", ...extra },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: "manual",
+    });
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (location) {
+      await res.body?.cancel().catch(() => {});
+      current = new URL(location, current).href;
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${current})`);
+    return {
+      ok: true,
+      status: res.status,
+      url: current,
+      headers: res.headers,
+      text: async () => (await readLimited(res, MAX_BODY_BYTES)).toString("utf8"),
+      json: async () => JSON.parse((await readLimited(res, MAX_BODY_BYTES)).toString("utf8")),
+      arrayBuffer: () => readLimited(res, MAX_DOWNLOAD_BYTES),
+    };
+  }
+  throw new Error("Çok fazla yönlendirme");
 }
 
 // Arama sonuclarinda gorulen urun gorselleri: bot yalnizca bunlari (veya kendi sitesindekileri) gonderebilir.
@@ -270,7 +346,7 @@ export async function readPage(url) {
   if (target.host.replace(/^www\./, "") !== siteHost) {
     throw new Error("Yalnızca işletmenin kendi sitesindeki sayfalar okunabilir");
   }
-  const res = await httpGet(target.href);
+  const res = await httpGet(target.href, {}, { sameHost: true });
   return JSON.stringify(extractPage(await res.text(), res.url || target.href, 6000));
 }
 
@@ -350,7 +426,7 @@ export async function readCompetitorPage(url) {
   if (!sites.some((base) => new URL(base).host.replace(/^www\./, "") === host)) {
     throw new Error("Yalnızca Ayarlar'a yazılmış rakip sitelerin sayfaları okunabilir");
   }
-  const res = await httpGet(target.href);
+  const res = await httpGet(target.href, {}, { sameHost: true });
   return extractPage(await res.text(), res.url || target.href, 4000);
 }
 

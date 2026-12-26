@@ -80,7 +80,8 @@ const STATUS_LABEL = { yeni: "Yeni", onaylandi: "Onaylandı", tamamlandi: "Tamam
 export function ordersToCsv(orders) {
   const cell = (value) => {
     let text = String(value ?? "");
-    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; // Excel formul enjeksiyonuna karsi
+    // Excel formul enjeksiyonuna karsi; telefon numarasi gibi yalnizca rakamdan olusanlar oldugu gibi kalir
+    if (/^[=+\-@\t\r]/.test(text) && !/^\+?\d[\d\s()-]*$/.test(text)) text = "'" + text;
     return `"${text.replace(/"/g, '""')}"`;
   };
   const header = ["No", "Tarih", "Tür", "Durum", "Müşteri", "Telefon", "Adres", "Kalemler", "Toplam", "Ödeme", "Not", "Kargo takip", "Site sipariş no", "Test"];

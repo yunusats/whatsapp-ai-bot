@@ -47,6 +47,7 @@ import {
 import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
 import { parseWhen, botLabel } from "./extras.js";
+import { flushSaves } from "./store.js";
 
 const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
 import { ordersToCsv, isWithinHours, VOICE_PROVIDERS, parseAllowList, formatAllowList } from "./extras.js";
@@ -76,11 +77,28 @@ const app = express();
 // Sunucu modunda (PANEL_HOST disariya acik) erisim sifreli girisle korunur.
 if (isLocalOnly) {
   app.use((req, res, next) => {
-    const host = (req.headers.host || "").split(":")[0];
-    if (host !== "localhost" && host !== "127.0.0.1") return res.status(403).send("Forbidden");
+    const host = (req.headers.host || "").replace(/:\d+$/, "");
+    if (host !== "localhost" && host !== "127.0.0.1" && host !== "[::1]") return res.status(403).send("Forbidden");
     next();
   });
 }
+app.disable("x-powered-by");
+// Guvenlik basliklari: panel baska bir sitenin icinde gosterilemez, yalnizca kendi kaynaklarini yukler.
+app.use((req, res, next) => {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  );
+  next();
+});
+// Degisiklik yapan istekler JSON olmali: baska bir sitenin gizlice (form/no-cors ile) istek gondermesini onler.
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method) || /^application\/json\b/i.test(req.headers["content-type"] || "")) return next();
+  res.status(415).json({ error: "JSON gerekli" });
+});
 app.use(express.json({ limit: "200kb" }));
 installAuth(app);
 app.use(express.static(path.join(here, "..", "public")));
@@ -481,11 +499,35 @@ app.post("/api/logout", async (req, res) => {
 const server = app.listen(PORT, PANEL_HOST);
 server.on("listening", async () => {
   log(`Yönetim paneli: http://${isLocalOnly ? "localhost" : PANEL_HOST}:${PORT} (sürüm ${getUpdateState().version})`);
-  if (await enforceUpdate()) return; // guncelleme kurulana kadar bot baslamaz
-  startWhatsApp().catch((err) => log(`WhatsApp başlatılamadı: ${err.message}`, "error"));
-  startDailySummary();
-  setInterval(() => enforceUpdate().catch(() => {}), UPDATE_CHECK_INTERVAL_MS).unref();
+  let started = false;
+  const startBot = () => {
+    if (started) return;
+    started = true;
+    startWhatsApp().catch((err) => log(`WhatsApp başlatılamadı: ${err.message}`, "error"));
+    startDailySummary();
+  };
+  // Guncelleme kurulana kadar bot baslamaz; kurulum basarisiz olduysa saatlik denetimde yeniden denenir.
+  if (!(await enforceUpdate())) startBot();
+  setInterval(async () => {
+    if (!(await enforceUpdate().catch(() => true))) startBot();
+  }, UPDATE_CHECK_INTERVAL_MS).unref();
 });
+
+// Bozuk istekler (gecersiz JSON vb.) dosya yollarini gosteren hata sayfasi yerine kisa bir cevap alir.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  res.status(err.status >= 400 && err.status < 500 ? err.status : 500).json({ error: "Geçersiz istek" });
+});
+
+// Program kapanirken bekleyen kayitlar (son yazismalar) diske yazilir.
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, () => {
+    flushSaves();
+    process.exit(0);
+  });
+}
+process.on("exit", flushSaves); // masaustu uygulamasi kapanirken de
+process.on("uncaughtException", (err) => log(`Beklenmeyen hata: ${err?.message || err}`, "error"));
 server.on("error", (err) => {
   log(`Panel başlatılamadı (${err.code}). Bot başka bir pencerede zaten çalışıyor olabilir.`, "error");
 });

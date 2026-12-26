@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { flushSaves } from "./store.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, "..");
@@ -109,7 +110,7 @@ export async function applyUpdate() {
 
     // Once hepsini gecici klasore indir; biri bile eksikse hicbir sey degistirme.
     for (const file of files) {
-      const data = Buffer.from(await (await get(`${RAW_BASE}/${SLUG}/${sha}/${file}`)).arrayBuffer());
+      const data = Buffer.from(await (await get(`${RAW_BASE}/${SLUG}/${sha}/${file.split("/").map(encodeURIComponent).join("/")}`)).arrayBuffer());
       const target = path.join(tmp, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, data);
@@ -123,7 +124,10 @@ export async function applyUpdate() {
     }
     state.status = "restarting";
     state.message = `Sürüm ${remotePkg.version} kuruldu, yeniden başlatılıyor…`;
-    setTimeout(() => restartHandler(), 1200);
+    setTimeout(() => {
+      flushSaves(); // son yazismalar kaybolmasin
+      restartHandler();
+    }, 1200);
     return true;
   } catch (err) {
     state.status = "failed";

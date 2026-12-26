@@ -31,11 +31,31 @@ function saveSoon(name, getValue) {
   if (pendingSaves.has(name)) return;
   pendingSaves.set(
     name,
-    setTimeout(() => {
-      pendingSaves.delete(name);
-      writeJson(name, getValue());
-    }, 1500),
+    {
+      write: () => {
+        // Disk dolu / dosya kilitli gibi durumlar programi durdurmamali
+        try {
+          writeJson(name, getValue());
+        } catch (err) {
+          console.error(`${name} kaydedilemedi: ${err.message}`);
+        }
+      },
+      timer: setTimeout(() => {
+        const pending = pendingSaves.get(name);
+        pendingSaves.delete(name);
+        pending?.write();
+      }, 1500),
+    },
   );
+}
+
+/** Bekleyen kayitlari hemen diske yazar (program kapanirken ya da yeniden baslarken). */
+export function flushSaves() {
+  for (const [name, pending] of [...pendingSaves]) {
+    clearTimeout(pending.timer);
+    pendingSaves.delete(name);
+    pending.write();
+  }
 }
 
 // ---------- Ayarlar ----------
@@ -163,7 +183,7 @@ export function deleteOrder(no) {
 let conversations = readJson("conversations.json", {});
 
 export function getHistory(chatId) {
-  return conversations[chatId] || [];
+  return Object.hasOwn(conversations, chatId) ? conversations[chatId] : [];
 }
 
 /** extra: { image: "dosya.jpg", mime } (musteri fotografi) veya { by: "yetkili" } */
@@ -189,7 +209,7 @@ export function clearHistory(chatId) {
 let chats = readJson("chats.json", {});
 
 export const getChats = () => chats;
-export const getChat = (chatId) => chats[chatId] || null;
+export const getChat = (chatId) => (Object.hasOwn(chats, chatId) ? chats[chatId] : null);
 
 export function touchChat(chatId, patch) {
   chats[chatId] = { phone: "", name: "", botOff: false, ...chats[chatId], ...patch };

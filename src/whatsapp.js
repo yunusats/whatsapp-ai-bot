@@ -66,6 +66,8 @@ const MAX_AGE_MS = 30 * 60 * 1000; // bundan eski mesajlara cevap verme
 const ERROR_NOTIFY_GAP_MS = 30 * 60 * 1000;
 const AWAY_MESSAGE_GAP_MS = 6 * 60 * 60 * 1000; // sabit mesai disi mesaji ayni kisiye en fazla 6 saatte bir
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
+const MAX_REPLIES_PER_HOUR = 40; // tek bir numaranin botu (ve yapay zeka kotasini) mesgul etmesine karsi
 const ADMIN_HISTORY_MS = 30 * 60 * 1000; // sahiple konusmanin hatirlandigi sure
 
 /**
@@ -93,7 +95,20 @@ let generation = 0;
 let lastErrorNotify = 0;
 
 const chats = new Map(); // jid -> { timer, running, dirty, pausedUntil, meta }
-const botSending = new Set(); // su an bot tarafindan mesaj gonderilen sohbetler
+const botSending = new Map(); // sohbet -> botun az once gonderdikleri [{ text, media, ts }] (kendi mesajinin yankisini tanimak icin)
+const ECHO_MS = 5000;
+
+/**
+ * Telefondan gelen "benden" mesaji botun az once gonderdigi mesajin yankisi mi?
+ * Yalnizca ayni metin (ya da botun gonderdigi ses/gorsel) yanki sayilir; sahibinin o sirada yazdigi baska bir mesaj sayilmaz.
+ */
+function isBotEcho(jid, content, text) {
+  const recent = (botSending.get(jid) || []).filter((e) => Date.now() - e.ts < ECHO_MS);
+  if (recent.length) botSending.set(jid, recent);
+  else botSending.delete(jid);
+  const media = Boolean(content?.audioMessage || content?.imageMessage);
+  return recent.some((e) => (e.media ? media : !media && e.text === text));
+}
 const sentIds = new Set(); // botun gonderdigi mesaj kimlikleri
 
 export function log(text, level = "info") {
@@ -117,7 +132,8 @@ const isBotOff = (jid) => Boolean(getChat(jid)?.botOff);
 
 async function sendContent(jid, content) {
   if (!sock || state.connection !== "bagli") throw new Error("WhatsApp bağlı değil");
-  botSending.add(jid);
+  const echo = { text: String(content.text ?? ""), media: Boolean(content.audio || content.image), ts: Date.now() };
+  botSending.set(jid, [...(botSending.get(jid) || []).slice(-9), echo]);
   try {
     const sent = await sock.sendMessage(jid, content);
     if (sent?.key?.id) {
@@ -126,7 +142,7 @@ async function sendContent(jid, content) {
     }
     return sent;
   } finally {
-    setTimeout(() => botSending.delete(jid), 1500);
+    echo.ts = Date.now(); // sure, gonderim bittikten sonra baslar
   }
 }
 
@@ -355,7 +371,8 @@ function extractText(m) {
 async function readMedia(msg, content, fallbackText) {
   const settings = getSettings();
   try {
-    if (content.imageMessage && settings.vision) {
+    // Buyuk dosyalar indirilmeden reddedilir (bellek ve kota korumasi)
+    if (content.imageMessage && settings.vision && !(Number(content.imageMessage.fileLength) > MAX_IMAGE_BYTES)) {
       const data = await downloadMediaMessage(msg, "buffer", {});
       if (data.length <= MAX_IMAGE_BYTES) {
         const mime = (content.imageMessage.mimetype || "image/jpeg").split(";")[0];
@@ -369,7 +386,7 @@ async function readMedia(msg, content, fallbackText) {
         }
       }
     }
-    if (content.audioMessage && canTranscribe()) {
+    if (content.audioMessage && canTranscribe() && !(Number(content.audioMessage.fileLength) > MAX_AUDIO_BYTES)) {
       const data = await downloadMediaMessage(msg, "buffer", {});
       const spoken = await transcribeAudio(data, content.audioMessage.mimetype);
       if (spoken) return { text: `[Sesli mesaj, yazıya çevrildi] ${spoken}`, extra: { voice: true } };
@@ -393,6 +410,14 @@ async function runChat(jid) {
       c.dirty = false;
       const settings = getSettings();
       if (!settings.botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
+      c.hits = (c.hits || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+      if (c.hits.length >= MAX_REPLIES_PER_HOUR) {
+        if (!c.limitLogged) log(`Saatlik cevap sınırına ulaşıldı, bir süre cevap verilmeyecek: ${label()}`, "error");
+        c.limitLogged = true;
+        return;
+      }
+      c.limitLogged = false;
+      c.hits.push(Date.now());
 
       // Mesai disi: ya sabit mesaj (AI'siz) ya da AI'ya not
       let awayNote;
@@ -528,8 +553,8 @@ function pauseForHuman(jid) {
 }
 
 async function handleIncoming(msg) {
-  const jid = msg.key?.remoteJid;
-  if (!jid || isJidBroadcast(jid) || isJidNewsletter(jid) || jid === "status@broadcast") return;
+  const jid = msg?.key?.remoteJid;
+  if (typeof jid !== "string" || !jid || isJidBroadcast(jid) || isJidNewsletter(jid) || jid === "status@broadcast") return;
   const settings = getSettings();
   if (isJidGroup(jid) && !settings.replyInGroups) return;
 
@@ -543,7 +568,7 @@ async function handleIncoming(msg) {
 
   if (msg.key.fromMe) {
     // Botun kendi mesaji degilse isletme sahibi telefondan yazmistir: botu bu sohbette beklet.
-    if (botSending.has(jid) || sentIds.has(msg.key.id)) return;
+    if (sentIds.has(msg.key.id) || isBotEcho(jid, content, plainText)) return;
     const user = jid.split("@")[0].split(":")[0];
     const selfChat = (state.me?.number && phoneOf(jid) === state.me.number) || (state.me?.lid && user === state.me.lid);
     if (selfChat) {
@@ -570,7 +595,7 @@ async function handleIncoming(msg) {
   const phone = phoneOf(jid) || phoneOf(msg.key.remoteJidAlt) || phoneOf(msg.key.participantAlt);
   const ignored = String(settings.ignoreNumbers || "").split(/[\s,;]+/).map(digits).filter(Boolean);
   if (phone && ignored.includes(phone)) return;
-  if (phone && phone === digits(settings.ownerNumber)) {
+  if (phone && phone === digits(settings.ownerNumber) && !isJidGroup(jid)) {
     if (phone === state.me?.number) return; // kendine not
     // Sahibi baska bir numaradan "bot ..." yazarsa ya da sesli mesaj gonderirse yonetim komutu;
     // diger mesajlari musteri gibi islenir (deneme icin)
@@ -589,8 +614,11 @@ async function handleIncoming(msg) {
     return; // yalnizca izin verilen kisilere cevap verilir; digerleri kaydedilmez
   }
 
-  c.meta = { phone, name: msg.pushName || c.meta.name || "" };
-  const { text, extra } = await readMedia(msg, content, plainText);
+  // WhatsApp adi yazanin elindedir: satir sonlari atilir ve kisaltilir (talimat gibi gorunen adlara karsi)
+  c.meta = { phone, name: String(msg.pushName || c.meta.name || "").replace(/[\r\n\u2028\u2029]+/g, " ").trim().slice(0, 40) };
+  // Bot bu sohbette kapaliysa medya indirilmez / yaziya cevrilmez
+  const active = settings.botEnabled && Date.now() >= c.pausedUntil && !isBotOff(jid);
+  const { text, extra } = active ? await readMedia(msg, content, plainText) : { text: plainText, extra: {} };
   appendHistory(jid, "user", text.slice(0, 4000), extra);
   touchChat(jid, { phone, name: c.meta.name, lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "user" });
   bumpStat("customers", jid);
@@ -701,7 +729,7 @@ export async function startWhatsApp() {
 
   socket.ev.on("messages.upsert", ({ messages, type }) => {
     if (myGeneration !== generation || (type !== "notify" && type !== "append")) return;
-    for (const msg of messages) {
+    for (const msg of messages || []) {
       handleIncoming(msg).catch((err) => log(`Mesaj işlenemedi: ${err.message}`, "error"));
     }
   });
@@ -768,7 +796,8 @@ export async function sendDailyReport() {
   if (!jid) return false;
   let text = null;
   if (settings.dailySummary.presentation) {
-    const result = await generateAdminReply({ text: presentationCommand(), spoken: true });
+    // Zamanlanmis sunum yalnizca okur: musteri metinleri hicbir islemi tetikleyemez
+    const result = await generateAdminReply({ text: presentationCommand(), spoken: true, readOnly: true });
     if (result.text) text = result.text;
     else log(`Günlük sunum hazırlanamadı, düz özet gönderiliyor: ${result.error}`, "error");
   }
