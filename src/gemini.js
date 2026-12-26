@@ -212,3 +212,97 @@ export async function geminiGoogleSearch(question) {
     .slice(0, 5);
   return { text, sources };
 }
+
+export const hasGeminiKey = () => Boolean(geminiKey());
+
+const textOf = (data) =>
+  (data.candidates?.[0]?.content?.parts || [])
+    .filter((part) => typeof part.text === "string" && !part.thought)
+    .map((part) => part.text)
+    .join("")
+    .trim();
+
+/** Ses kaydini yaziya cevirir. Konusma anlasilmiyorsa null doner. */
+export async function geminiTranscribe(buffer, mimeType) {
+  const key = geminiKey();
+  if (!key) throw new Error("Gemini anahtarı yok");
+  const model = getSettings().ai.geminiModel || DEFAULT_GEMINI_MODEL;
+  try {
+    const data = await generate(model, key, {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { inlineData: { mimeType, data: buffer.toString("base64") } },
+            { text: "Bu ses kaydında söylenenleri aynen yazıya dök. Yalnızca söylenen sözleri yaz; yorum, açıklama ya da tırnak ekleme. Konuşma yoksa ya da anlaşılmıyorsa yalnızca [anlaşılmadı] yaz." },
+          ],
+        },
+      ],
+      generationConfig: { maxOutputTokens: 4000 },
+    });
+    const text = textOf(data);
+    return !text || /\[anlaşılmadı\]/i.test(text) ? null : text;
+  } catch (err) {
+    throw new Error(friendlyError(err, model));
+  }
+}
+
+// Konusma (TTS) modelleri hesaptan ogrenilir: adlari surumle degisir.
+let ttsModels = null;
+let ttsModelsAt = 0;
+let ttsBlockedUntil = 0;
+
+async function ttsModelList(key) {
+  if (process.env.GEMINI_TTS_MODEL) return [process.env.GEMINI_TTS_MODEL];
+  if (ttsModels && Date.now() - ttsModelsAt < 6 * 60 * 60 * 1000) return ttsModels;
+  const data = await request("models?pageSize=200", key);
+  const version = (id) => Number(/^gemini-(\d+(?:\.\d+)?)/.exec(id)?.[1] || 0);
+  const tier = (id) => (/lite/.test(id) ? 1 : /flash/.test(id) ? 0 : 2); // once flash, sonra lite, en son pro
+  ttsModels = (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map((m) => String(m.name || "").replace(/^models\//, ""))
+    .filter((id) => /^gemini-/.test(id) && /tts/.test(id))
+    .sort((a, b) => version(b) - version(a) || tier(a) - tier(b))
+    .slice(0, 4);
+  ttsModelsAt = Date.now();
+  return ttsModels;
+}
+
+/**
+ * Metni seslendirir. Doner: { data: Buffer, rate } (rate varsa ham 16 bit mono PCM; yoksa data bir ses dosyasidir).
+ * Ucretsiz kullanimda gunluk konusma hakki azdir: hak dolunca bir sure yeniden denenmez.
+ */
+export async function geminiSpeak(text, voiceName) {
+  const key = geminiKey();
+  if (!key) throw new Error("Gemini anahtarı yok");
+  if (Date.now() < ttsBlockedUntil) throw new Error("Gemini'nin sesli cevap hakkı doldu; bir süre yalnızca yazılı cevap verilecek.");
+  let models;
+  try {
+    models = await ttsModelList(key);
+  } catch (err) {
+    throw new Error(friendlyError(err, ""));
+  }
+  if (!models.length) throw new Error("Bu Gemini anahtarıyla kullanılabilen konuşma (TTS) modeli bulunamadı.");
+  let lastError = null;
+  for (const model of models) {
+    try {
+      const data = await request(`models/${encodeURIComponent(model)}:generateContent`, key, {
+        contents: [{ role: "user", parts: [{ text: `Sakin, kendinden emin ve net bir asistan sesiyle oku: ${text}` }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+      });
+      const part = (data.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+      if (!part) throw new Error("Ses üretilemedi (boş cevap)");
+      const mime = String(part.inlineData.mimeType || "");
+      const rate = /L16|pcm/i.test(mime) ? Number(/rate=(\d+)/.exec(mime)?.[1]) || 24000 : 0;
+      return { data: Buffer.from(part.inlineData.data, "base64"), rate };
+    } catch (err) {
+      lastError = err;
+      if (![400, 404, 429, 503].includes(err.status)) break; // diger hatalarda baska model denemenin anlami yok
+    }
+  }
+  if (lastError?.status === 429) {
+    ttsBlockedUntil = Date.now() + 30 * 60 * 1000;
+    throw new Error("Gemini'nin sesli cevap hakkı doldu (ücretsiz kullanımda günlük sınır düşüktür); cevap yalnızca yazılı gönderildi.");
+  }
+  throw new Error(lastError?.status ? friendlyError(lastError, models[0]) : String(lastError?.message || lastError));
+}

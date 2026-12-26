@@ -40,12 +40,14 @@ import {
   sendManual,
   startDailySummary,
   notifyCustomer,
+  sendDailyReport,
 } from "./whatsapp.js";
+import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
 import { parseWhen } from "./extras.js";
 
 const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
-import { ordersToCsv, buildDailySummary, isWithinHours, VOICE_PROVIDERS } from "./extras.js";
+import { ordersToCsv, isWithinHours, VOICE_PROVIDERS, parseAllowList, formatAllowList } from "./extras.js";
 import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
 import { installAuth, authEnabled, isLocalOnly, PANEL_HOST } from "./auth.js";
 
@@ -137,6 +139,27 @@ app.post("/api/settings", (req, res) => {
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
+  if (["herkes", "izinli"].includes(body.replyMode)) patch.replyMode = body.replyMode;
+  if (typeof body.allowNumbers === "string") patch.allowNumbers = formatAllowList(parseAllowList(body.allowNumbers.slice(0, 20000)).slice(0, 500));
+  if (typeof body.competitors === "string") {
+    patch.competitors = body.competitors.split(/[\s,;]+/).map((v) => v.trim().slice(0, 200)).filter((v) => /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v)).slice(0, 5).join("\n");
+  }
+  if (typeof body.competitorWatch === "string") {
+    patch.competitorWatch = body.competitorWatch.split(/[,;\n]+/).map((v) => v.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean).slice(0, 3).join(", ");
+  }
+  if (body.orderReminder && typeof body.orderReminder === "object") {
+    const reminder = {};
+    if (typeof body.orderReminder.enabled === "boolean") reminder.enabled = body.orderReminder.enabled;
+    if (body.orderReminder.hours !== undefined) reminder.hours = Math.min(48, Math.max(1, Math.round(Number(body.orderReminder.hours) || 3)));
+    patch.orderReminder = reminder;
+  }
+  if (body.voiceAssistant && typeof body.voiceAssistant === "object") {
+    const assistant = {};
+    if (typeof body.voiceAssistant.enabled === "boolean") assistant.enabled = body.voiceAssistant.enabled;
+    if (["kapali", "sahip", "herkes"].includes(body.voiceAssistant.reply)) assistant.reply = body.voiceAssistant.reply;
+    if (Object.hasOwn(VOICES, body.voiceAssistant.voice)) assistant.voice = body.voiceAssistant.voice;
+    patch.voiceAssistant = assistant;
+  }
   if (typeof body.businessType === "string" && PRESETS[body.businessType]) patch.businessType = body.businessType;
   if (body.pauseAfterHumanMinutes !== undefined) {
     patch.pauseAfterHumanMinutes = Math.min(1440, Math.max(0, Number(body.pauseAfterHumanMinutes) || 0));
@@ -180,6 +203,7 @@ app.post("/api/settings", (req, res) => {
     const summary = {};
     if (typeof body.dailySummary.enabled === "boolean") summary.enabled = body.dailySummary.enabled;
     if (isTime(body.dailySummary.time)) summary.time = body.dailySummary.time;
+    if (typeof body.dailySummary.presentation === "boolean") summary.presentation = body.dailySummary.presentation;
     patch.dailySummary = summary;
   }
   if (body.followUp && typeof body.followUp === "object") {
@@ -426,8 +450,12 @@ app.get("/api/media/:name", (req, res) => {
 
 // Gunluk ozeti hemen gonder (deneme)
 app.post("/api/summary-now", async (req, res) => {
-  const text = buildDailySummary();
-  res.json({ text, sent: await sendToOwner(text) });
+  res.json({ sent: await sendDailyReport().catch(() => false) });
+});
+
+// Sesli cevap icin gerekenler hazir mi (panelde bilgi notu olarak gosterilir)
+app.get("/api/voice-status", async (req, res) => {
+  res.json({ ffmpeg: await hasFfmpeg(), geminiKey: Boolean(getSettings().ai.geminiKey || process.env.GEMINI_API_KEY), voices: VOICES });
 });
 
 app.post("/api/logout", async (req, res) => {

@@ -1,5 +1,7 @@
 # Sunucu kurulumu: bot + panel. Veriler /data biriminde kalir.
 FROM node:22-alpine
+# ffmpeg: sesli cevap (WhatsApp sesli mesaji) uretmek ve sesli mesajlari donusturmek icin
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-fund --no-audit

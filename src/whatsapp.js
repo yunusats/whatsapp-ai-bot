@@ -22,6 +22,8 @@ import {
   addLearned,
   getAgenda,
   updateAgenda,
+  getOrders,
+  updateOrder,
   getChats,
   getChat,
   touchChat,
@@ -30,11 +32,14 @@ import {
   bumpStat,
   dayKey,
 } from "./store.js";
-import { generateReply, generateAdminReply } from "./ai.js";
+import { generateReply, generateAdminReply, presentationCommand } from "./ai.js";
+import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
 import {
   isWithinHours,
-  transcribe,
   buildDailySummary,
+  isAllowedNumber,
+  ordersToRemind,
+  buildOrderReminder,
   isSummaryDue,
   statusMessage,
   orderChatId,
@@ -53,8 +58,25 @@ const MAX_AGE_MS = 30 * 60 * 1000; // bundan eski mesajlara cevap verme
 const ERROR_NOTIFY_GAP_MS = 30 * 60 * 1000;
 const AWAY_MESSAGE_GAP_MS = 6 * 60 * 60 * 1000; // sabit mesai disi mesaji ayni kisiye en fazla 6 saatte bir
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-// Sahibin yonetim komutu: kendi kendine yazdigi sohbette ya da bildirim numarasindan "bot ..." ile baslayan mesaj
-const ADMIN_PREFIX = /^\s*\/?bot[\s,:]+/i;
+const ADMIN_HISTORY_MS = 30 * 60 * 1000; // sahiple konusmanin hatirlandigi sure
+
+/**
+ * Sahibin yonetim komutu: kendi kendine yazdigi sohbette ya da bildirim numarasindan "bot ...", "jarvis ..."
+ * ya da asistanin adiyla baslayan mesaj. Komut metnini (on ek atilmis) doner; komut degilse null.
+ */
+export function adminCommand(text, { optional = false } = {}) {
+  const raw = String(text || "").trim().replace(/^\//, "");
+  const lower = raw.toLocaleLowerCase("tr");
+  const names = ["bot", "jarvis", getSettings().assistantName].map((n) => String(n || "").trim().toLocaleLowerCase("tr")).filter(Boolean);
+  for (const name of names) {
+    if (!lower.startsWith(name)) continue;
+    const rest = raw.slice(name.length);
+    if (rest && !/^[\s,:.!?]/.test(rest)) continue; // "botanik" gibi kelimeler komut degildir
+    const command = rest.replace(/^[\s,:.!?]+/, "");
+    return command || (optional ? raw : null);
+  }
+  return optional ? raw : null;
+}
 
 const state = { connection: "baslatiliyor", qr: null, me: null, pairingCode: null };
 const logs = [];
@@ -167,14 +189,56 @@ function captureLearning(jid, reply) {
   if (pair) addLearned({ ...pair, approved: false, source: getChat(jid)?.name || getChat(jid)?.phone || "" });
 }
 
-async function runAdmin(jid, command) {
-  log(`Yönetim komutu: ${command.slice(0, 80)}`);
+/** Metni sesli mesaj olarak gonderir. Ses uretilemiyorsa (anahtar/ffmpeg yok, hak doldu) false doner. */
+async function sendVoice(jid, text) {
+  try {
+    const voice = await synthesize(text);
+    if (!voice) return false;
+    sock?.sendPresenceUpdate("recording", jid).catch(() => {});
+    await sendContent(jid, { audio: voice.audio, mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: voice.seconds, waveform: voice.waveform });
+    return true;
+  } catch (err) {
+    log(`Sesli cevap gönderilemedi: ${err.message}`, "error");
+    return false;
+  }
+}
+
+let adminTurns = []; // sahiple son konusma: { role, content, ts }
+
+async function runAdmin(jid, command, { spoken = false } = {}) {
+  log(`Yönetim komutu${spoken ? " (sesli)" : ""}: ${command.slice(0, 80)}`);
+  adminTurns = adminTurns.filter((t) => Date.now() - t.ts < ADMIN_HISTORY_MS).slice(-8);
   const result = await generateAdminReply({
     text: command,
+    spoken,
+    history: adminTurns.map(({ role, content }) => ({ role, content })),
     onOrderUpdate: (order, kind) => notifyCustomer(order, kind),
     onSendToCustomer: (target, text) => sendToCustomer(target, text),
   });
-  await sendText(jid, result.text || `⚠️ ${result.error}`);
+  if (result.text) {
+    adminTurns.push({ role: "user", content: command.slice(0, 2000), ts: Date.now() }, { role: "assistant", content: result.text.slice(0, 2000), ts: Date.now() });
+  }
+  if (spoken && result.text && getSettings().voiceAssistant.reply !== "kapali") await sendVoice(jid, result.text);
+  const heard = spoken ? `🎙️ _${command.slice(0, 200)}_\n\n` : "";
+  await sendText(jid, heard + (result.text || `⚠️ ${result.error}`));
+}
+
+/** Sahibin sesli mesaji: yaziya cevrilir ve yonetim komutu olarak calistirilir. */
+async function runVoiceCommand(msg, content, jid) {
+  let spoken = null;
+  try {
+    const data = await downloadMediaMessage(msg, "buffer", {});
+    spoken = await transcribeAudio(data, content.audioMessage.mimetype);
+  } catch (err) {
+    log(`Sesli komut anlaşılamadı: ${err.message}`, "error");
+    await sendText(jid, `⚠️ Sesli mesajı çözemedim: ${err.message}`);
+    return;
+  }
+  if (!spoken) {
+    await sendText(jid, "🎙️ Sesi anlayamadım efendim, tekrar söyler misiniz?");
+    return;
+  }
+  await runAdmin(jid, adminCommand(spoken, { optional: true }), { spoken: true });
 }
 
 export function formatOrder(order) {
@@ -229,9 +293,9 @@ async function readMedia(msg, content, fallbackText) {
         }
       }
     }
-    if (content.audioMessage && settings.voice.enabled && settings.voice.apiKey) {
+    if (content.audioMessage && canTranscribe()) {
       const data = await downloadMediaMessage(msg, "buffer", {});
-      const spoken = await transcribe(data, content.audioMessage.mimetype);
+      const spoken = await transcribeAudio(data, content.audioMessage.mimetype);
       if (spoken) return { text: `[Sesli mesaj, yazıya çevrildi] ${spoken}`, extra: { voice: true } };
     }
   } catch (err) {
@@ -332,6 +396,8 @@ async function runChat(jid) {
       }
       // Uretim sirasinda yetkili devreye girdiyse veya bot kapatildiysa gonderme
       if (!getSettings().botEnabled || Date.now() < c.pausedUntil || isBotOff(jid)) return;
+      // Musteri sesli yazdiysa ve ayar aciksa cevap sesli de gonderilir
+      if (settings.voiceAssistant.reply === "herkes" && getHistory(jid).filter((m) => m.role === "user").at(-1)?.voice) await sendVoice(jid, result.text);
       await sendHuman(jid, result.text);
       appendHistory(jid, "assistant", result.text);
       touchChat(jid, { lastTs: Date.now(), lastText: result.text, lastRole: "assistant" });
@@ -376,8 +442,13 @@ async function handleIncoming(msg) {
     const user = jid.split("@")[0].split(":")[0];
     const selfChat = (state.me?.number && phoneOf(jid) === state.me.number) || (state.me?.lid && user === state.me.lid);
     if (selfChat) {
-      // Kendi kendine yazilan sohbet: yalnizca "bot ..." ile baslayan mesajlar yonetim komutudur
-      if (ADMIN_PREFIX.test(plainText)) await runAdmin(jid, plainText.replace(ADMIN_PREFIX, ""));
+      // Kendi kendine yazilan sohbet: sesli mesaj ve "bot ..." ile baslayan yazilar yonetim komutudur
+      if (content.audioMessage) {
+        if (settings.voiceAssistant.enabled && canTranscribe()) await runVoiceCommand(msg, content, jid);
+        return;
+      }
+      const command = adminCommand(plainText);
+      if (command) await runAdmin(jid, command);
       return;
     }
     if (!getChat(jid)) return; // musteri sohbeti degil (ornegin sahibin kendi yazismalari)
@@ -393,12 +464,21 @@ async function handleIncoming(msg) {
   if (phone && ignored.includes(phone)) return;
   if (phone && phone === digits(settings.ownerNumber)) {
     if (phone === state.me?.number) return; // kendine not
-    // Sahibi baska bir numaradan "bot ..." yazarsa yonetim komutu; diger mesajlari musteri gibi islenir (deneme icin)
-    if (ADMIN_PREFIX.test(plainText)) {
+    // Sahibi baska bir numaradan "bot ..." yazarsa ya da sesli mesaj gonderirse yonetim komutu;
+    // diger mesajlari musteri gibi islenir (deneme icin)
+    if (content.audioMessage && settings.voiceAssistant.enabled && canTranscribe()) {
       sock?.readMessages([msg.key]).catch(() => {});
-      await runAdmin(jid, plainText.replace(ADMIN_PREFIX, ""));
+      await runVoiceCommand(msg, content, jid);
       return;
     }
+    const command = content.audioMessage ? null : adminCommand(plainText);
+    if (command) {
+      sock?.readMessages([msg.key]).catch(() => {});
+      await runAdmin(jid, command);
+      return;
+    }
+  } else if (settings.replyMode === "izinli" && !isAllowedNumber(phone, settings.allowNumbers)) {
+    return; // yalnizca izin verilen kisilere cevap verilir; digerleri kaydedilmez
   }
 
   c.meta = { phone, name: msg.pushName || c.meta.name || "" };
@@ -541,21 +621,59 @@ export async function logoutWhatsApp() {
 let summaryTimer = null;
 export function startDailySummary() {
   if (summaryTimer) return;
+  let busy = false; // sunum hazirlamak bir dakikadan uzun surebilir: ust uste calismasin
   summaryTimer = setInterval(async () => {
-    if (state.connection !== "bagli") return;
-    await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
-    await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
-    if (isBriefDue() && (await sendToOwner(buildMorningBrief(getAgenda())))) {
-      setState({ lastBriefDate: dayKey() });
-      log("Sabah ajandası gönderildi");
-    }
-    if (!isSummaryDue()) return;
-    if (await sendToOwner(buildDailySummary())) {
-      setState({ lastSummaryDate: dayKey() });
-      log("Günlük özet gönderildi");
+    if (state.connection !== "bagli" || busy) return;
+    busy = true;
+    try {
+      await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
+      await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
+      await remindOrders().catch((err) => log(`Sipariş hatırlatması gönderilemedi: ${err.message}`, "error"));
+      if (isBriefDue() && (await sendToOwner(buildMorningBrief(getAgenda())))) {
+        setState({ lastBriefDate: dayKey() });
+        log("Sabah ajandası gönderildi");
+      }
+      if (isSummaryDue() && ownerJid()) {
+        setState({ lastSummaryDate: dayKey() }); // once isaretle: hata olursa her dakika yeniden denenmesin
+        if (await sendDailyReport().catch(() => false)) log("Günlük özet gönderildi");
+      }
+    } finally {
+      busy = false;
     }
   }, 60 * 1000);
   summaryTimer.unref();
+}
+
+function ownerJid() {
+  const s = getSettings();
+  const number = digits(s.ownerNumber);
+  return s.notifyOwner && number ? `${number}@s.whatsapp.net` : null;
+}
+
+/** Gunluk ozeti sahibine gonderir: ayar aciksa yapay zekanin anlattigi sunum (yazili + sesli), degilse duz ozet. */
+export async function sendDailyReport() {
+  const settings = getSettings();
+  const jid = ownerJid();
+  if (!jid) return false;
+  let text = null;
+  if (settings.dailySummary.presentation) {
+    const result = await generateAdminReply({ text: presentationCommand(), spoken: true });
+    if (result.text) text = result.text;
+    else log(`Günlük sunum hazırlanamadı, düz özet gönderiliyor: ${result.error}`, "error");
+  }
+  if (!(await sendToOwner(text ? `📊 *Günlük sunum*\n\n${text}` : buildDailySummary()))) return false;
+  if (text && settings.voiceAssistant.reply !== "kapali") await sendVoice(jid, text);
+  return true;
+}
+
+/** Hala onaylanmamis siparisleri sahibine hatirlatir (gunduz, kayit basina en fazla uc kez). */
+async function remindOrders() {
+  const hour = new Date().getHours();
+  if (hour < 9 || hour >= 21) return;
+  const due = ordersToRemind(getOrders());
+  if (!due.length || !(await sendToOwner(buildOrderReminder(due)))) return;
+  for (const order of due) updateOrder(order.no, { remindedAt: Date.now(), remindCount: (order.remindCount || 0) + 1 });
+  log(`Bekleyen ${due.length} kayıt sahibine hatırlatıldı`);
 }
 
 /** Urun sorup siparis vermeyen musterilere takip mesaji: dakikada en fazla bir kisi, yalnizca gunduz ve mesai icinde. */

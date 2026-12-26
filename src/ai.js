@@ -6,6 +6,7 @@ import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import {
   getSettings,
   saveSettings,
+  bumpQuery,
   getHistory,
   getOrders,
   addOrder,
@@ -20,7 +21,7 @@ import {
   deleteAgenda,
   MEDIA_DIR,
 } from "./store.js";
-import { buildDailySummary, parseWhen, formatWhen } from "./extras.js";
+import { buildDailySummary, parseWhen, formatWhen, buildBusinessReport, parseAllowList, formatAllowList } from "./extras.js";
 import { runGemini, geminiGoogleSearch } from "./gemini.js";
 import { wikipediaLookup } from "./websearch.js";
 import { getPreset } from "./presets.js";
@@ -31,6 +32,9 @@ import {
   canUseSiteOrders,
   createSiteOrder,
   getSiteOrder,
+  competitorSites,
+  searchCompetitors,
+  readCompetitorPage,
 } from "./products.js";
 
 const MAX_HISTORY_IMAGES = 3; // gecmisteki son kac musteri fotografi modele gosterilir
@@ -236,6 +240,7 @@ function buildTools(ctx) {
         additionalProperties: false,
       },
       run: async ({ sorgu }) => {
+        if (!ctx.isTest) bumpQuery(sorgu);
         ctx.onInterest?.(); // urun sordu: siparis vermezse takip mesaji icin isaretlenir
         return searchProducts(String(sorgu || "").slice(0, 120));
       },
@@ -654,6 +659,35 @@ async function runModel(params) {
 
 const STATUS_KEYS = ["yeni", "onaylandi", "tamamlandi", "iptal"];
 
+/** Gunluk sunum komutu: zamanlayici ve "sunum yap" istegi ayni metni kullanir. */
+export function presentationCommand() {
+  const watch = String(getSettings().competitorWatch || "").split(/[,;\n]+/).map((p) => p.trim()).filter(Boolean).slice(0, 3);
+  const rivals = competitorSites().length && watch.length ? ` Ardından rakip_arastir ile şu ürünlerin rakip fiyatlarını kontrol edip bizim fiyatla karşılaştır: ${watch.join(", ")}.` : "";
+  return `Günün iş sunumunu yap. Önce is_raporu aracını çağır.${rivals} Sunumu şu sırayla anlat: günün özeti (yazan müşteri, yeni kayıt, yaklaşık ciro, en çok sorulanlar), bekleyen işler (onay bekleyen kayıtlar, kontrol bekleyen ödemeler, cevap bekleyen müşteriler), yaklaşan hatırlatmalar${rivals ? ", rakip fiyatları" : ""} ve en sonda bir iki somut öneri. Veri olmayan başlığı tek cümleyle geç. En fazla 180 kelime.`;
+}
+
+function adminSystemPrompt(ctx) {
+  const settings = getSettings();
+  const name = settings.assistantName || "Jarvis";
+  const rivals = competitorSites();
+  return [
+    `Sen ${settings.businessName || "işletmenin"} sahibinin kişisel yönetim asistanısın; adın ${name}. Filmlerdeki Jarvis gibi çalışırsın: sakin, kendinden emin, kısa ve net; yeri gelince hafif esprili. Sahibine "efendim" diye hitap et. Sahibi sana WhatsApp'tan yazar ya da sesli mesaj gönderir.`,
+    `İsteneni araçlarla yap ve sonucu kısa, net biçimde bildir (markdown başlık ve tablo kullanma; vurgu için *kalın*). Belirsiz bir komutta (hangi kayıt ya da kişi olduğu anlaşılmıyorsa) işlem yapma, kısa bir soru sor. Araçların döndürmediği bir sayıyı, siparişi ya da fiyatı asla uydurma.`,
+    `Görevlerin: siparişleri sorgulama ve güncelleme (siparis_listele, siparis_guncelle), botu açıp kapama (bot_ac_kapa), hatırlatma ve ajanda (hatirlatma_kur, ajanda_listele, ajanda_sil), müşteriye mesaj (musteriye_yaz), ürün bekleyenlere haber (bekleyenlere_haber_ver), işlerin durumu ve günlük sunum (is_raporu), botun kimlere cevap vereceği (izinli_kisiler), internette bilgi arama (internette_ara)${rivals.length ? ", rakip araştırması (rakip_arastir, rakip_sayfasi_oku)" : ""}.`,
+    `"Sunum yap", "işler nasıl", "bugün ne oldu" denirse is_raporu ile verileri al ve anlat: önce özet, sonra bekleyen işler, sonra öneri. "Şu numaraya izin ver / izni kaldır / yalnızca izin verdiklerime cevap ver" denirse izinli_kisiler kullan.`,
+    rivals.length
+      ? `Rakip siteler: ${rivals.join(", ")}. "Rakipler ne yapıyor", "rakipte şu ürün kaç para" denirse rakip_arastir ile ürünü ara; genel durum için rakip_sayfasi_oku ile ana sayfalarına bak. Fiyatları bizim siteyle karşılaştır ve farkı söyle.`
+      : `Rakip araştırması istenirse: Ayarlar → "Rakipler" bölümüne rakip sitelerin adresleri yazılmadan sitelerine bakamayacağını söyle; internette_ara ile genel bilgi vermeyi dene.`,
+    `Müşteriye gidecek mesajı sahibinin söylediği anlamı koruyarak düzgün ve nazik bir dille yaz. İşle ilgili olmayan kısa sorulara ve sohbete de kısaca cevap verebilirsin.`,
+    ctx.spoken
+      ? `Cevabın sesli okunacak: konuşur gibi, akıcı ve kısa cümlelerle yaz. Madde işareti, emoji, yıldız, link kullanma; sayıları ve tutarları okunabilir biçimde ver (örneğin "45 bin lira"). Uzun listeleri sayıp özetle, en önemli iki üç tanesini söyle.`
+      : "",
+    `Şu anki tarih ve saat: ${new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" })}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * Isletme sahibinin WhatsApp'tan yazdigi yonetim komutunu ("bot bugunku siparisler") calistirir.
  * ctx: { text, onOrderUpdate(order, kind) -> musteriye haber verildiyse true }
@@ -860,15 +894,105 @@ export async function generateAdminReply(ctx) {
       },
     }),
   ];
+  tools.push(
+    betaTool({
+      name: "is_raporu",
+      description:
+        "İşlerin güncel durumunu getirir: bugünkü müşteri/kayıt/ciro, en çok sorulan ürünler, son 7 gün, onay ve ödeme bekleyen kayıtlar, cevap bekleyen müşteriler, yaklaşan hatırlatmalar. Günlük sunum ya da 'işler nasıl' sorusunda kullan.",
+      inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      run: async () => JSON.stringify(buildBusinessReport()),
+    }),
+    betaTool({
+      name: "izinli_kisiler",
+      description:
+        "Botun cevap vereceği izinli kişiler listesini yönetir. 'yalnizca_izinliler' true ise bot yalnızca listedeki numaralara cevap verir, false ise herkese. İşlem verilmezse listeyi ve modu döndürür.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          islem: { type: "string", enum: ["listele", "ekle", "cikar"] },
+          numara: { type: "string", description: "Ülke koduyla telefon numarası, örn. 905331234567" },
+          ad: { type: "string", description: "Kişinin adı (isteğe bağlı)" },
+          yalnizca_izinliler: { type: "boolean", description: "Modu değiştirir" },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      run: async ({ islem, numara, ad, yalnizca_izinliler }) => {
+        let list = parseAllowList(getSettings().allowNumbers);
+        const number = String(numara || "").replace(/\D/g, "");
+        if (islem === "ekle" || islem === "cikar") {
+          if (number.length < 10) throw new Error("Numarayı ülke koduyla ver (örn. 905331234567)");
+          list = list.filter((p) => last10(p.number) !== last10(number));
+          if (islem === "ekle") list.push({ number, name: String(ad || "").replace(/[\n,;]/g, " ").trim().slice(0, 40) });
+          saveSettings({ allowNumbers: formatAllowList(list) });
+        }
+        if (typeof yalnizca_izinliler === "boolean") saveSettings({ replyMode: yalnizca_izinliler ? "izinli" : "herkes" });
+        return JSON.stringify({
+          mod: getSettings().replyMode === "izinli" ? "yalnızca izinli kişilere cevap veriliyor" : "herkese cevap veriliyor",
+          izinli_kisiler: list.map((p) => ({ numara: p.number, ad: p.name || undefined })),
+        });
+      },
+    }),
+    betaTool({
+      name: "internette_ara",
+      description: "İnternette genel bilgi arar (ürün özellikleri, piyasa, bir marka ya da firma hakkında bilgi). Her hesapta çalışmayabilir; sonuç yoksa bunu söyle.",
+      inputSchema: {
+        type: "object",
+        properties: { konu: { type: "string", description: "Aranan ürün, marka ya da firma" }, soru: { type: "string", description: "Ne öğrenilmek isteniyor" } },
+        required: ["konu"],
+        additionalProperties: false,
+      },
+      run: async ({ konu, soru }) => internetSearch(String(konu || "").slice(0, 120), String(soru || "").slice(0, 200)),
+    }),
+  );
+  if (competitorSites().length) {
+    tools.push(
+      betaTool({
+        name: "rakip_arastir",
+        description:
+          "Bir ürünü ayarlardaki rakip sitelerde ve kendi sitende arar; ad, fiyat, stok ve link döndürür. Fiyat karşılaştırması için kullan. Yalnızca dönen veriye dayan; ürün eşleşmesinden emin değilsen bunu belirt.",
+        inputSchema: {
+          type: "object",
+          properties: { urun: { type: "string", description: "Ürün adı, örn. 'iPhone 16 128 GB'" } },
+          required: ["urun"],
+          additionalProperties: false,
+        },
+        run: async ({ urun }) => {
+          const query = String(urun || "").trim().slice(0, 120);
+          if (query.length < 2) throw new Error("Ürün adı gerekli");
+          const [own, rivals] = await Promise.all([searchProducts(query).catch((err) => JSON.stringify({ hata: String(err?.message || err) })), searchCompetitors(query)]);
+          let ownData;
+          try {
+            ownData = JSON.parse(own);
+          } catch {
+            ownData = { sonuc: String(own).slice(0, 1500) };
+          }
+          if (typeof ownData.metin === "string") ownData = { ...ownData, metin: ownData.metin.slice(0, 1200), linkler: undefined };
+          return JSON.stringify({ urun: query, bizim_site: ownData, rakipler: rivals });
+        },
+      }),
+      betaTool({
+        name: "rakip_sayfasi_oku",
+        description: "Ayarlardaki bir rakip sitenin sayfasını okur (ana sayfa, kampanya ya da ürün sayfası). Rakibin kampanyalarını, öne çıkardığı ürünleri öğrenmek için kullan.",
+        inputSchema: {
+          type: "object",
+          properties: { adres: { type: "string", description: `Sayfa adresi. Rakip siteler: ${competitorSites().join(", ")}` } },
+          required: ["adres"],
+          additionalProperties: false,
+        },
+        run: async ({ adres }) => JSON.stringify(await readCompetitorPage(String(adres || "").trim().slice(0, 500))),
+      }),
+    );
+  }
   const params = {
     model: settings.ai.model || "claude-opus-5-6",
     max_tokens: 8000,
     max_iterations: 10,
     thread: false,
-    system: `Sen ${settings.businessName || "işletmenin"} sahibinin yönetim asistanısın. Sahibi sana WhatsApp'tan kısa komutlar yazar (siparişleri sor, durum değiştir, kargo numarası gir, botu aç/kapat, günlük özet). İsteneni araçlarla yap ve sonucu WhatsApp'a uygun, kısa ve net biçimde yaz (markdown başlık ve tablo kullanma; vurgu için *kalın*). Belirsiz bir komutta (hangi kayıt olduğu anlaşılmıyorsa) işlem yapma, kısa bir soru sor. Sekreter gibi çalış: "yarın 10'da Ahmet'i aramamı hatırlat" denirse hatirlatma_kur, "ajandamda ne var" denirse ajanda_listele, "Ali'ye şunu yaz" denirse musteriye_yaz, "iPhone 16 geldi, bekleyenlere haber ver" denirse bekleyenlere_haber_ver kullan. Müşteriye gidecek mesajı sahibinin söylediği anlamı koruyarak düzgün ve nazik bir dille yaz. Şu anki tarih ve saat: ${new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" })}.`,
+    system: adminSystemPrompt(ctx),
     output_config: { effort: "low" },
     tools,
-    messages: [{ role: "user", content: String(ctx.text || "").slice(0, 2000) }],
+    messages: [...(ctx.history || []).slice(-8), { role: "user", content: String(ctx.text || "").slice(0, 2000) }],
   };
   if (!params.model.includes("haiku")) {
     params.betas = ["server-side-fallback-2026-07-01"];

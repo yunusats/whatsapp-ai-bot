@@ -1,5 +1,5 @@
 // Ek ozellikler: calisma saatleri, sesli mesaji yaziya cevirme, gunluk ozet, Excel (CSV) aktarimi.
-import { getSettings, getOrders, getState, dayKey } from "./store.js";
+import { getSettings, getOrders, getState, getChats, getAgenda, dayKey } from "./store.js";
 
 // ---------- Calisma saatleri ----------
 const toMinutes = (time) => {
@@ -221,3 +221,131 @@ export function splitReply(text, maxParts = 3) {
 
 /** Mesaj uzunluguna gore "yaziyor..." suresi (ms). */
 export const typingDelay = (text) => Math.min(6500, Math.max(1200, 500 + String(text || "").length * 30));
+
+// ---------- Izinli kisiler: bot yalnizca izin verilen numaralara cevap verir ----------
+const tail10 = (value) => String(value || "").replace(/\D/g, "").slice(-10);
+
+/** "905331234567 Ahmet" satirlarini (virgul/noktali virgul de ayirir) [{ number, name }] listesine cevirir. */
+export function parseAllowList(text) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of String(text || "").split(/[\n,;]+/)) {
+    const match = /\+?\d[\d\s().-]{5,}\d/.exec(entry);
+    if (!match) continue;
+    const number = match[0].replace(/\D/g, "");
+    if (number.length < 7 || seen.has(tail10(number))) continue;
+    seen.add(tail10(number));
+    out.push({ number, name: entry.replace(match[0], " ").replace(/\s+/g, " ").trim().slice(0, 40) });
+  }
+  return out;
+}
+
+export const formatAllowList = (list) => list.map((p) => (p.name ? `${p.number} ${p.name}` : p.number)).join("\n");
+
+export function isAllowedNumber(phone, text = getSettings().allowNumbers) {
+  const tail = tail10(phone);
+  return tail.length >= 7 && parseAllowList(text).some((p) => tail10(p.number) === tail);
+}
+
+// ---------- Bekleyen siparisi sahibine hatirlatma ----------
+const ORDER_REMIND_MAX = 3; // bir kayit en fazla uc kez hatirlatilir
+const ORDER_REMIND_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Hala "yeni" durumunda bekleyen ve hatirlatma zamani gelen kayitlar. */
+export function ordersToRemind(orders, now = Date.now()) {
+  const r = getSettings().orderReminder;
+  if (!r.enabled) return [];
+  const wait = Math.min(48, Math.max(1, Number(r.hours) || 3)) * 60 * 60 * 1000;
+  return orders.filter((o) => {
+    if (o.test || o.status !== "yeni" || (o.remindCount || 0) >= ORDER_REMIND_MAX) return false;
+    const created = new Date(o.createdAt).getTime();
+    return now - created <= ORDER_REMIND_MAX_AGE_MS && now - (o.remindedAt || created) >= wait;
+  });
+}
+
+const ageText = (ms) => {
+  const hours = Math.floor(ms / 3600000);
+  return hours >= 24 ? `${Math.floor(hours / 24)} gün ${hours % 24} saat` : hours >= 1 ? `${hours} saat` : `${Math.max(1, Math.floor(ms / 60000))} dk`;
+};
+
+export function buildOrderReminder(list, now = Date.now()) {
+  const lines = [`⏳ *Onay bekleyen ${list.length} kayıt var*`];
+  for (const o of list.slice(0, 10)) {
+    lines.push(`• #${o.no} ${o.customerName || "-"} — ${o.items.map((i) => `${i.qty} x ${i.name}`).join(", ")}${o.total ? ` (${o.total})` : ""} · ${ageText(now - new Date(o.createdAt).getTime())} önce`);
+  }
+  if (list.length > 10) lines.push(`… ve ${list.length - 10} kayıt daha.`);
+  lines.push('Onaylamak için: "bot 1005\'i onayla" yaz ya da panelden işaretle.');
+  return lines.join("\n");
+}
+
+// ---------- Gunluk sunum icin is raporu ----------
+/** "45.000 TL", "1.250,50 ₺", "999.90" gibi tutarlari sayiya cevirir; okunamazsa null. */
+export function parseMoney(value) {
+  const match = /\d[\d.,]*/.exec(String(value ?? ""));
+  if (!match) return null;
+  let text = match[0].replace(/[.,]+$/, "");
+  const comma = text.lastIndexOf(",");
+  const dot = text.lastIndexOf(".");
+  if (comma >= 0 && dot >= 0) {
+    text = comma > dot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+  } else if (comma >= 0) {
+    text = /,\d{3}$/.test(text) && !/,\d{1,2}$/.test(text) ? text.replace(/,/g, "") : text.replace(",", ".");
+  } else if (dot >= 0 && (/^\d{1,3}(\.\d{3})+$/.test(text))) {
+    text = text.replace(/\./g, "");
+  }
+  const number = Number(text);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Yapay zekanin sunum olarak anlatacagi veriler: bugun, son 7 gun, bekleyen isler, ajanda. */
+export function buildBusinessReport(date = new Date()) {
+  const now = date.getTime();
+  const day = dayKey(date);
+  const DAY = 24 * 60 * 60 * 1000;
+  const all = getOrders().filter((o) => !o.test);
+  const live = all.filter((o) => o.status !== "iptal");
+  const created = (o) => new Date(o.createdAt).getTime();
+  const revenue = (list) => Math.round(list.reduce((sum, o) => sum + (parseMoney(o.total) || 0), 0) * 100) / 100;
+  const today = live.filter((o) => dayKey(new Date(o.createdAt)) === day);
+  const week = live.filter((o) => now - created(o) < 7 * DAY);
+  const prevWeek = live.filter((o) => now - created(o) >= 7 * DAY && now - created(o) < 14 * DAY);
+  const stats = { replies: 0, handoffs: 0, customers: [], queries: {}, ...getState().stats[day] };
+  const chats = Object.values(getChats());
+  const agenda = getAgenda().filter((a) => !a.done);
+  const waitCounts = {};
+  for (const a of agenda.filter((x) => x.kind === "bekleme")) waitCounts[a.product] = (waitCounts[a.product] || 0) + 1;
+  const brief = (o) => ({
+    no: o.no,
+    musteri: o.customerName || undefined,
+    kalemler: o.items.map((i) => `${i.qty} x ${i.name}`).join(", "),
+    toplam: o.total || undefined,
+  });
+  return {
+    tarih: date.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+    bugun: {
+      yazan_musteri: stats.customers.length,
+      botun_cevabi: stats.replies,
+      yetkiliye_aktarilan: stats.handoffs,
+      yeni_kayit: today.length,
+      ciro_yaklasik: revenue(today),
+      kayitlar: today.slice(0, 15).map(brief),
+      en_cok_sorulanlar: Object.entries(stats.queries || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([urun, kez]) => ({ urun, kez })),
+    },
+    son_7_gun: { kayit: week.length, ciro_yaklasik: revenue(week), onceki_7_gun_kayit: prevWeek.length, onceki_7_gun_ciro: revenue(prevWeek) },
+    bekleyen_isler: {
+      onay_bekleyen_kayitlar: all.filter((o) => o.status === "yeni").slice(0, 15).map((o) => ({ ...brief(o), bekleme: ageText(now - created(o)) })),
+      kontrol_bekleyen_odemeler: live.filter((o) => o.paymentReported && !o.paid).slice(0, 10).map(brief),
+      odenmemis_onayli_kayit: live.filter((o) => o.status === "onaylandi" && !o.paid).length,
+      cevap_bekleyen_musteriler: chats
+        .filter((c) => c.lastRole === "user" && now - (c.lastTs || 0) > 30 * 60 * 1000 && now - (c.lastTs || 0) < 2 * DAY)
+        .slice(0, 10)
+        .map((c) => ({ musteri: c.name || c.phone, son_mesaj: String(c.lastText || "").slice(0, 80), bekleme: ageText(now - c.lastTs) })),
+    },
+    ajanda_gelecek_24_saat: agenda
+      .filter((a) => a.kind === "hatirlatma" && a.when - now < DAY)
+      .sort((a, b) => a.when - b.when)
+      .slice(0, 10)
+      .map((a) => ({ zaman: formatWhen(a.when), konu: a.text, musteri: a.name || undefined })),
+    urun_bekleyen_musteriler: Object.entries(waitCounts).map(([urun, kisi]) => ({ urun, kisi })).slice(0, 10),
+  };
+}

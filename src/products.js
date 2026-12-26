@@ -72,8 +72,12 @@ async function searchWooCommerce(base, query) {
     }));
   }
 
-  // API anahtari yoksa herkese acik Store API
-  const res = await httpGet(`${base}/wp-json/wc/store/v1/products?search=${q}&per_page=${MAX_RESULTS}`);
+  return wooStoreSearch(base, query);
+}
+
+/** Herkese acik WooCommerce Store API (anahtar gonderilmez). */
+async function wooStoreSearch(base, query) {
+  const res = await httpGet(`${base}/wp-json/wc/store/v1/products?search=${encodeURIComponent(query)}&per_page=${MAX_RESULTS}`);
   const items = await res.json();
   return items.map((p) => {
     const pr = p.prices || {};
@@ -218,9 +222,8 @@ function extractPage(html, pageUrl, textLimit = 5000) {
   };
 }
 
-async function searchGeneric(base, query) {
+async function searchGeneric(base, query, custom = (getSettings().site.searchUrl || "").trim()) {
   const q = encodeURIComponent(query);
-  const custom = (getSettings().site.searchUrl || "").trim();
   const candidates = custom
     ? [custom.replace("{q}", q)]
     : [`${base}/?s=${q}&post_type=product`, `${base}/search?q=${q}`, `${base}/arama?q=${q}`];
@@ -269,6 +272,86 @@ export async function readPage(url) {
   }
   const res = await httpGet(target.href);
   return JSON.stringify(extractPage(await res.text(), res.url || target.href, 6000));
+}
+
+// ---------- Rakip siteler (isletme sahibinin ayarlara yazdigi adresler) ----------
+export function competitorSites() {
+  const out = [];
+  for (const entry of String(getSettings().competitors || "").split(/[\s,;]+/)) {
+    if (!entry.trim()) continue;
+    try {
+      const url = new URL(/^https?:\/\//i.test(entry) ? entry : `https://${entry}`);
+      if (url.hostname.includes(".") && !out.includes(url.origin)) out.push(url.origin);
+    } catch {
+      /* gecersiz adres: atla */
+    }
+  }
+  return out.slice(0, 5);
+}
+
+const siteKinds = new Map(); // rakip site -> "woo" | "shopify" | "generic" (ilk aramada ogrenilir)
+
+/** Tek bir rakip sitede urun arar. Kendi sitenin API anahtarlari asla gonderilmez. */
+async function searchCompetitorSite(base, query) {
+  const slim = (items) => items.slice(0, 6).map((p) => ({ ad: p.ad, fiyat: p.fiyat, para_birimi: p.para_birimi, normal_fiyat: p.normal_fiyat, stokta: p.stokta, link: p.link }));
+  const attempts = {
+    woo: async () => slim(await wooStoreSearch(base, query)),
+    shopify: async () => slim(await searchShopify(base, query)),
+    generic: async () => {
+      const page = await searchGeneric(base, query, "");
+      if (page.urunler?.length) return slim(page.urunler);
+      return { uyari: page.uyari, sayfa: page.sayfa, metin: cut(page.metin || "", 1200) };
+    },
+  };
+  const known = siteKinds.get(base);
+  for (const kind of known ? [known] : ["woo", "shopify", "generic"]) {
+    try {
+      const found = await attempts[kind]();
+      if (Array.isArray(found) && !found.length && kind !== "generic" && !known) {
+        siteKinds.set(base, kind); // site bu turde ama urun yok
+        return [];
+      }
+      siteKinds.set(base, kind);
+      return found;
+    } catch (err) {
+      if (known || kind === "generic") throw err;
+    }
+  }
+  return [];
+}
+
+/** Ayarlardaki butun rakip sitelerde arar. Doner: [{ site, urunler | sayfa_metni | hata }] */
+export async function searchCompetitors(query) {
+  const sites = competitorSites();
+  return Promise.all(
+    sites.map(async (base) => {
+      const site = new URL(base).host.replace(/^www\./, "");
+      try {
+        const found = await searchCompetitorSite(base, query);
+        if (Array.isArray(found)) return found.length ? { site, urunler: found } : { site, sonuc: "Bu sitede eşleşen ürün bulunamadı." };
+        return { site, uyari: found.uyari, sayfa: found.sayfa, sayfa_metni: found.metin };
+      } catch (err) {
+        return { site, hata: `Siteye ulaşılamadı ya da arama okunamadı: ${String(err?.message || err).slice(0, 120)}` };
+      }
+    }),
+  );
+}
+
+/** Rakip sitenin bir sayfasini (ana sayfa, kampanya sayfasi) okur; yalnizca ayarlardaki rakip siteler. */
+export async function readCompetitorPage(url) {
+  const sites = competitorSites();
+  let target;
+  try {
+    target = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+  } catch {
+    throw new Error("Geçersiz adres");
+  }
+  const host = target.host.replace(/^www\./, "");
+  if (!sites.some((base) => new URL(base).host.replace(/^www\./, "") === host)) {
+    throw new Error("Yalnızca Ayarlar'a yazılmış rakip sitelerin sayfaları okunabilir");
+  }
+  const res = await httpGet(target.href);
+  return extractPage(await res.text(), res.url || target.href, 4000);
 }
 
 // ---------- Urun gorseli indirme (WhatsApp'tan gondermek icin) ----------

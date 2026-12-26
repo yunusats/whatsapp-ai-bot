@@ -305,7 +305,7 @@
       <div class="card">
         <h2>Fotoğraf ve sesli mesaj</h2>
         <label class="check"><input type="checkbox" id="vision"> Müşterinin gönderdiği fotoğrafları anla (ürün fotoğrafı, dekont vb.)</label>
-        <label class="check"><input type="checkbox" id="voiceEnabled"> <span>Sesli mesajları yazıya çevirip cevapla <span class="meta">(ayrı bir ses servisi anahtarı gerekir; kapalıysa bot müşteriden yazmasını ister)</span></span></label>
+        <label class="check"><input type="checkbox" id="voiceEnabled"> <span>Sesli mesajları ayrı bir ses servisiyle yazıya çevir <span class="meta">(Gemini anahtarın varsa gerekmez: sesli mesajları Gemini anlar)</span></span></label>
         <div class="row" id="voiceFields">
           <label class="field">Ses servisi
             <select id="voiceProvider">
@@ -342,6 +342,48 @@
       </div>
 
       <div class="card">
+        <h2>Sesli asistan</h2>
+        <p class="hint">WhatsApp'ta kendi numarana ("Kendine mesaj" sohbeti) sesli mesaj gönder: asistan dinler, isteneni yapar ve sesli cevap verir. Örnek: "Bugün işler nasıl?", "Yarın 10'da Ahmet'i aramamı hatırlat", "Rakipte iPhone 16 kaç para?" Gemini anahtarı gerekir.</p>
+        <label class="check"><input type="checkbox" id="vaEnabled"> Sesli mesajlarımı komut olarak dinle ve müşterilerin sesli mesajlarını anla</label>
+        <div class="row">
+          <label class="field">Sesli cevap
+            <select id="vaReply">
+              <option value="sahip">Yalnızca bana sesli cevap ver</option>
+              <option value="herkes">Sesli yazan müşterilere de sesli cevap ver</option>
+              <option value="kapali">Sesli cevap verme (yalnızca yazı)</option>
+            </select>
+          </label>
+          <label class="field">Asistanın sesi <select id="vaVoice"></select></label>
+        </div>
+        <p class="meta" id="vaStatus" role="status"></p>
+      </div>
+
+      <div class="card">
+        <h2>Kimlere cevap verilsin?</h2>
+        <label class="field">Cevap verilecek kişiler
+          <select id="replyMode">
+            <option value="herkes">Herkese cevap ver</option>
+            <option value="izinli">Yalnızca izin verdiğim numaralara cevap ver</option>
+          </select>
+        </label>
+        <label class="field" id="allowField">İzin verdiğim numaralar
+          <span class="note">Her satıra bir numara (ülke koduyla), istersen yanına adını yaz. WhatsApp'tan da ekleyebilirsin: "bot 905331234567 numarasına izin ver".</span>
+          <textarea id="allowNumbers" style="min-height:90px" placeholder="905331234567 Ahmet&#10;905421234567 Ayşe"></textarea>
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>Rakipler</h2>
+        <p class="hint">Rakip mağazaların site adreslerini yaz; asistana "bot rakipte iPhone 16 kaç para" ya da "bot rakipler ne kampanya yapıyor" diye sorabilirsin. Fiyatları senin sitenle karşılaştırır.</p>
+        <label class="field">Rakip siteler <span class="note">Her satıra bir adres, en fazla 5.</span>
+          <textarea id="competitors" style="min-height:70px" placeholder="rakipmagaza.com&#10;digerrakip.com.tr"></textarea>
+        </label>
+        <label class="field">Günlük sunumda rakip fiyatına bakılacak ürünler <span class="note">Virgülle ayır, en fazla 3 ürün. Boş bırakırsan sunumda rakip fiyatı olmaz.</span>
+          <input type="text" id="competitorWatch" placeholder="iPhone 16 128 GB, Samsung Galaxy S25">
+        </label>
+      </div>
+
+      <div class="card">
         <h2>Sipariş bildirimi</h2>
         <p class="hint">Yeni sipariş geldiğinde ya da müşteri yetkili istediğinde bu numaraya WhatsApp mesajı gönderilir.</p>
         <label class="field">Bildirim numaran (ülke koduyla)
@@ -366,10 +408,15 @@
           <label class="check" style="align-self:center"><input type="checkbox" id="briefEnabled"> Her sabah bana günün ajandasını gönder</label>
           <label class="field">Sabah saati <input type="time" id="briefTime"></label>
         </div>
-        <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük özet gönder (kaç müşteri yazdı, kaç sipariş geldi)</label>
+        <div class="row">
+          <label class="check" style="align-self:center"><input type="checkbox" id="remindEnabled"> Onaylamadığım siparişi bana tekrar hatırlat</label>
+          <label class="field">Kaç saat sonra? <input type="number" id="remindHours" min="1" max="48"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="summaryEnabled"> Her gün bana günlük sunum gönder (işler nasıl gitti, bekleyen işler, öneriler)</label>
+        <label class="check"><input type="checkbox" id="summaryPresentation"> <span>Sunumu asistan anlatsın, sesli de göndersin <span class="meta">(kapalıysa kısa sayı özeti gider)</span></span></label>
         <div class="row">
           <label class="field">Özet saati <input type="time" id="summaryTime"></label>
-          <div style="align-self:end;margin-bottom:14px"><button class="btn ghost" type="button" id="summaryNow">Özeti şimdi gönder</button> <span class="meta" id="summaryNote" role="status"></span></div>
+          <div style="align-self:end;margin-bottom:14px"><button class="btn ghost" type="button" id="summaryNow">Sunumu şimdi gönder</button> <span class="meta" id="summaryNote" role="status"></span></div>
         </div>
       </div>
 
@@ -388,7 +435,7 @@
 
       <div class="card">
         <h2>Davranış</h2>
-        <p class="hint">WhatsApp'tan yönetim: kendi numarana ("Kendine mesaj" sohbeti) <b>bot</b> diye başlayan bir mesaj yaz. Örnek: "bot bugünkü siparişler", "bot 1005'i onayla", "bot 1005 kargo takip YK123".</p>
+        <p class="hint">WhatsApp'tan yönetim: kendi numarana ("Kendine mesaj" sohbeti) <b>bot</b> diye başlayan bir mesaj yaz ya da sesli mesaj gönder. Örnek: "bot bugünkü siparişler", "bot 1005'i onayla", "bot sunum yap", "bot rakipte iPhone 16 kaç para".</p>
         <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
           <span class="note">Telefonundan bir müşteriye kendin cevap yazarsan bot o sohbette bu süre boyunca susar. 0 = hiç bekleme.</span>
           <input type="number" id="pauseAfterHumanMinutes" min="0" max="1440">
@@ -813,9 +860,22 @@ function toggleExtraFields() {
   $("claudeFields").classList.toggle("hidden", $("aiProvider").value === "gemini");
   $("followFields").classList.toggle("hidden", !$("followEnabled").checked);
   $("voiceFields").classList.toggle("hidden", !$("voiceEnabled").checked);
+  $("allowField").classList.toggle("hidden", $("replyMode").value !== "izinli");
   $("hoursFields").classList.toggle("hidden", !$("hoursEnabled").checked);
 }
 $("voiceEnabled").addEventListener("change", toggleExtraFields);
+$("replyMode").addEventListener("change", toggleExtraFields);
+async function loadVoiceStatus() {
+  try {
+    const v = await api("/api/voice-status");
+    const current = $("vaVoice").value || $("vaVoice").dataset.value;
+    $("vaVoice").replaceChildren(...Object.entries(v.voices).map(([id, label]) => new Option(`${id} — ${label}`, id)));
+    if (current) $("vaVoice").value = current;
+    $("vaStatus").textContent = !v.geminiKey ? "Sesli asistan için Gemini anahtarı gerekli: aşağıda Yapay zekâ bölümüne yapıştır."
+      : !v.ffmpeg ? "Bu kurulumda ses dönüştürücü (ffmpeg) yok: sesli mesajlar anlaşılır ama cevap yalnızca yazılı gider."
+      : "Hazır. Ücretsiz Gemini kullanımında günlük sesli cevap hakkı sınırlıdır; hak dolunca cevap yazılı gelir.";
+  } catch { /* durum notu gosterilemezse onemli degil */ }
+}
 $("followEnabled").addEventListener("change", toggleExtraFields);
 $("hoursEnabled").addEventListener("change", toggleExtraFields);
 $("summaryNow").addEventListener("click", async () => {
@@ -851,7 +911,12 @@ function fillSettings(s) {
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("humanTyping").checked = s.humanTyping;
   $("timezone").value = s.timezone; $("briefEnabled").checked = s.morningBrief.enabled; $("briefTime").value = s.morningBrief.time;
-  $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time;
+  $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time; $("summaryPresentation").checked = s.dailySummary.presentation;
+  $("remindEnabled").checked = s.orderReminder.enabled; $("remindHours").value = s.orderReminder.hours;
+  $("replyMode").value = s.replyMode; $("allowNumbers").value = s.allowNumbers;
+  $("competitors").value = s.competitors; $("competitorWatch").value = s.competitorWatch;
+  $("vaEnabled").checked = s.voiceAssistant.enabled; $("vaReply").value = s.voiceAssistant.reply;
+  $("vaVoice").dataset.value = s.voiceAssistant.voice; $("vaVoice").value = s.voiceAssistant.voice; loadVoiceStatus();
   $("webSearch").checked = s.webSearch; $("notifyCustomer").checked = s.notifyCustomer; $("paymentInfo").value = s.paymentInfo;
   $("followEnabled").checked = s.followUp.enabled; $("followHours").value = s.followUp.hours; $("followMessage").value = s.followUp.message;
   toggleExtraFields();
@@ -877,7 +942,11 @@ function readSettings() {
       enabled: $("hoursEnabled").checked, start: $("hoursStart").value, end: $("hoursEnd").value, mode: $("hoursMode").value, message: $("hoursMessage").value,
       days: [...document.querySelectorAll("#hoursDays input:checked")].map((c) => Number(c.value)),
     },
-    dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value },
+    dailySummary: { enabled: $("summaryEnabled").checked, time: $("summaryTime").value, presentation: $("summaryPresentation").checked },
+    orderReminder: { enabled: $("remindEnabled").checked, hours: Number($("remindHours").value) },
+    replyMode: $("replyMode").value, allowNumbers: $("allowNumbers").value,
+    competitors: $("competitors").value, competitorWatch: $("competitorWatch").value,
+    voiceAssistant: { enabled: $("vaEnabled").checked, reply: $("vaReply").value, voice: $("vaVoice").value || $("vaVoice").dataset.value },
     assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
     webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,

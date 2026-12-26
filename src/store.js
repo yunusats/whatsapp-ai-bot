@@ -50,6 +50,13 @@ export const DEFAULT_SETTINGS = {
   notifyOwner: true,
   replyInGroups: false,
   ignoreNumbers: "",
+  replyMode: "herkes", // herkes | izinli (yalnizca izin verilen numaralara cevap ver)
+  allowNumbers: "", // izinli numaralar: satir basina "numara ad"
+  orderReminder: { enabled: true, hours: 3 }, // onaylanmayan siparisi sahibine hatirlat
+  // Sesli asistan: sahibin sesli mesaji komut sayilir; reply: kapali | sahip | herkes (sesli mesaja sesli cevap)
+  voiceAssistant: { enabled: true, reply: "sahip", voice: "Charon" },
+  competitors: "", // rakip siteler (satir basina bir adres)
+  competitorWatch: "", // gunluk sunumda rakip fiyati bakilacak urunler (virgulle)
   pauseAfterHumanMinutes: 30,
   historyLimit: 20,
   vision: true, // musterinin gonderdigi fotograflari anla
@@ -62,7 +69,7 @@ export const DEFAULT_SETTINGS = {
     mode: "note", // note: bot cevaplar ama mesai disi oldugunu belirtir | message: yalnizca sabit mesaj
     message: "Şu an mesai saatleri dışındayız. Mesajınızı aldık, mesai başladığında size döneceğiz.",
   },
-  dailySummary: { enabled: false, time: "21:00" },
+  dailySummary: { enabled: false, time: "21:00", presentation: true }, // presentation: ozeti yapay zeka sunum olarak anlatir
   assistantName: "", // asistanin musteriye kendini tanitirken kullandigi ad (bos: ad kullanmaz)
   tone: "samimi", // samimi | resmi
   humanTyping: true, // "yaziyor..." gosterip mesaji insan hiziyla, gerekirse birkac parcada gonder
@@ -198,6 +205,20 @@ export function setState(patch) {
 
 export const dayKey = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Musterilerin sordugu urunleri gunluk olarak sayar (gunluk sunumdaki "en cok sorulanlar" icin). */
+export function bumpQuery(query) {
+  const q = String(query || "").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (q.length < 2) return;
+  const day = dayKey();
+  const stats = { ...state.stats };
+  const today = { replies: 0, handoffs: 0, customers: [], ...stats[day] };
+  const queries = { ...today.queries };
+  if (!(q in queries) && Object.keys(queries).length >= 200) return;
+  queries[q] = (queries[q] || 0) + 1;
+  stats[day] = { ...today, queries };
+  setState({ stats });
+}
 
 /** Gunluk sayac: replies, handoffs, customers (benzersiz) */
 export function bumpStat(key, uniqueId) {
