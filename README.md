@@ -59,6 +59,7 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **"Hemen bakıyorum"**: müşteri ürün sorduğunda bot önce "Hemen bakıyorum, kontrol ediyorum." yazar, sonra stoğu ve fiyatı kontrol edip cevaplar (Ayarlar › İşletme'den kapatılır).
 - **Arayana cevap**: WhatsApp botun aramayı açıp konuşmasına izin vermez; bot açılmayan aramada (ya da istenirse aramayı reddedip) arayana sesli ve yazılı mesajla döner, sahibine haber verir. Ayarlar › Sesli asistan › Arayanlar (varsayılan kapalı).
 - **Bottan muaf numaralar**: listedeki numaraların mesajları bota hiç girmez, kaydedilmez, okundu işaretlenmez; bot onlara hiçbir mesaj göndermez. Sohbet ekranındaki "Bottan muaf tut" düğmesiyle ya da "bot 905… numarasını muaf tut" komutuyla eklenir.
+- **Rehberden toplu seçim**: Ayarlar › Kimlere cevap verilsin? › "Rehberden seç" ile WhatsApp rehberindeki kişiler listelenir; arayıp işaretleyerek ya da "Hepsini seç" ile toplu halde muaf tutulur, işaret kaldırılınca muafiyet kalkar. Telefon rehberinden (destekleyen tarayıcıda) ya da telefonun dışa aktardığı .vcf dosyasından da kişi alınır. En çok 5000 kişi.
 - **En çok sorulanlar**: hangi ürünü kaç müşterinin sorduğu, kaçının aldığı; haftalık raporda ve panelde.
 - **Müşterinin dilinde cevap**: İngilizce, Rusça, Arapça… yazan müşteriye kendi dilinde cevap verir; hazır bildirimler de çevrilir.
 - **Sadık müşteri indirimi**: alışverişi tamamlanmış müşteriye ayarlanan yüzde kadar indirim (varsayılan kapalı).

@@ -187,6 +187,29 @@
   .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--bg); padding: 9px 18px; border-radius: 99px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 30; max-width: calc(100vw - 32px); }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .toast.bad { background: var(--red); color: #fff; }
+  dialog.sheet { border: 0; padding: 0; margin: auto; border-radius: 18px; background: var(--surface); color: var(--ink); width: min(560px, calc(100vw - 24px)); max-width: none; height: min(780px, calc(100dvh - 24px)); max-height: none; box-shadow: 0 24px 64px rgba(0, 0, 0, .32); overflow: hidden; }
+  dialog.sheet[open] { display: flex; flex-direction: column; }
+  dialog.sheet::backdrop { background: rgba(0, 0, 0, .42); }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 4px; }
+  .sheet-head h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+  .sheet-pad { padding: 0 18px; }
+  .sheet-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 18px 12px; }
+  .sheet-tools .btn { min-height: 36px; padding: 6px 12px; font-size: 13.5px; }
+  .contact-list { flex: 1; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--sep); border-bottom: 1px solid var(--sep); }
+  .contact-row { display: flex; align-items: center; gap: 12px; padding: 9px 18px; min-height: 50px; cursor: pointer; }
+  .contact-row + .contact-row { border-top: 1px solid var(--sep); }
+  .contact-row input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--blue); }
+  .contact-row .cn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .contact-row .cp { flex: none; color: var(--ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .contact-more { color: var(--ink2); font-size: 13.5px; text-align: center; padding: 14px 18px; }
+  .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); }
+  .sheet-foot span { color: var(--ink2); font-size: 14px; }
+  .exempt-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: -2px 0 14px; }
+  .exempt-tools span { color: var(--ink2); font-size: 13.5px; }
+  @media (max-width: 560px) {
+    dialog.sheet { width: 100vw; height: 100dvh; border-radius: 0; }
+    .contact-row .cp { font-size: 12.5px; }
+  }
   .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); display: grid; place-items: center; z-index: 40; padding: 20px; }
   .overlay .card { max-width: 420px; text-align: center; margin: 0; padding: 26px; }
   .overlay h2 { font-size: 20px; margin-bottom: 8px; }
@@ -261,6 +284,29 @@
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="sheet" id="contactDlg" aria-labelledby="contactTitle">
+    <div class="sheet-head">
+      <h2 id="contactTitle">Rehberden seç</h2>
+      <button type="button" class="btn ghost" id="contactClose">Vazgeç</button>
+    </div>
+    <div class="sheet-pad">
+      <p class="hint" id="contactInfo">İşaretlediğin kişiler bottan muaf tutulur: bot mesajlarını almaz, okumaz ve onlara yazmaz. Mesajları yalnızca telefonundaki WhatsApp'ta görürsün.</p>
+      <input type="text" id="contactSearch" placeholder="Ad ya da numara ara" autocomplete="off" aria-label="Rehberde ara">
+    </div>
+    <div class="sheet-tools">
+      <button type="button" class="btn ghost" id="contactAll">Hepsini seç</button>
+      <button type="button" class="btn ghost" id="contactNone">Seçimi kaldır</button>
+      <button type="button" class="btn ghost" id="contactRefresh">WhatsApp rehberini yenile</button>
+      <button type="button" class="btn ghost hidden" id="contactPhone">Telefon rehberinden al</button>
+      <button type="button" class="btn ghost" id="contactFile">Rehber dosyası yükle</button>
+      <input type="file" id="contactFileInput" accept=".vcf,text/vcard,text/x-vcard" hidden>
+    </div>
+    <div class="contact-list" id="contactList"></div>
+    <div class="sheet-foot">
+      <span id="contactCount" role="status" aria-live="polite"></span>
+      <button type="button" class="btn" id="contactSave">Kaydet</button>
+    </div>
+  </dialog>
 
   <main>
     <!-- ANA SAYFA -->
@@ -551,6 +597,10 @@
               <span class="note">Bot bu numaraların mesajlarını hiç almaz, kaydetmez ve onlara hiçbir şey yazmaz; mesajlar yalnızca WhatsApp'ında görünür. Her satıra bir numara, istersen yanına adını yaz. WhatsApp'tan: "bot 905331234567 numarasını muaf tut".</span>
               <textarea id="ignoreNumbers" style="min-height:90px" placeholder="905331234567 Annem&#10;905421234567 Kardeşim"></textarea>
             </label>
+            <div class="exempt-tools">
+              <button type="button" class="btn ghost" id="contactOpen">Rehberden seç</button>
+              <span id="exemptCount"></span>
+            </div>
             <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
               <span class="note">0 = hiç bekleme.</span>
               <input type="number" id="pauseAfterHumanMinutes" min="0" max="1440" inputmode="numeric">
@@ -1167,6 +1217,160 @@ $("learnAdd").addEventListener("click", async () => {
   loadLearned();
 });
 
+// ---------- Rehberden muaf numara secme ----------
+const CONTACT_PAGE = 300; // ekrana en cok bu kadar satir cizilir; gerisi aramayla bulunur
+const cTail = (n) => String(n).replace(/\D/g, "").slice(-10);
+let contactItems = [];
+let contactPicked = new Set(); // secili kisilerin numaralarinin son 10 hanesi
+let contactBusy = false;
+let contactSaved = 0; // WhatsApp'tan ya da dosyadan gelmis rehber kaydi sayisi
+
+function updateExemptCount() {
+  const n = $("ignoreNumbers").value.split(/[\n,;]+/).filter((line) => /\d{7}/.test(line.replace(/[^\d]/g, ""))).length;
+  $("exemptCount").textContent = n ? `${n} kişi muaf` : "Henüz muaf kişi yok";
+}
+function contactMatches() {
+  const q = $("contactSearch").value.trim().toLocaleLowerCase("tr");
+  const qDigits = q.replace(/\D/g, "");
+  if (!q) return contactItems;
+  return contactItems.filter((c) => c.name.toLocaleLowerCase("tr").includes(q) || (qDigits.length >= 2 && c.number.includes(qDigits)));
+}
+function contactStatus(text) {
+  const changed = contactItems.filter((c) => contactPicked.has(cTail(c.number)) !== c.exempt).length;
+  $("contactCount").textContent = text || `${contactPicked.size} kişi seçili`;
+  $("contactSave").disabled = contactBusy || !changed;
+}
+function renderContacts() {
+  const list = $("contactList");
+  const found = contactMatches();
+  list.replaceChildren();
+  $("contactAll").textContent = $("contactSearch").value.trim() ? "Bulunanları seç" : "Hepsini seç";
+  if (!contactItems.length) {
+    list.append(el("p", { className: "empty", textContent: "Rehber henüz boş. WhatsApp bağlıyken “WhatsApp rehberini yenile”ye dokun; kişilerin birkaç saniyede gelir." }));
+  } else if (!found.length) {
+    list.append(el("p", { className: "empty", textContent: "Bu aramaya uyan kişi yok." }));
+  }
+  for (const c of found.slice(0, CONTACT_PAGE)) {
+    const box = el("input", { type: "checkbox", checked: contactPicked.has(cTail(c.number)) });
+    box.dataset.tail = cTail(c.number);
+    list.append(el("label", { className: "contact-row" }, box, el("span", { className: "cn", textContent: c.name || "Adsız" }), el("span", { className: "cp", textContent: "+" + c.number })));
+  }
+  if (found.length > CONTACT_PAGE) list.append(el("p", { className: "contact-more", textContent: `${found.length - CONTACT_PAGE} kişi daha var. Aradığını bulmak için yukarıya adını yaz.` }));
+  contactStatus();
+}
+async function loadContacts({ keep = false } = {}) {
+  const r = await api("/api/contacts");
+  if (r.error) return contactStatus(r.error);
+  contactItems = (r.contacts || []).sort((a, b) => Number(b.exempt) - Number(a.exempt)); // muaf olanlar en ustte, gerisi ada gore
+  contactSaved = r.saved || 0;
+  const known = new Set(contactItems.map((c) => cTail(c.number)));
+  contactPicked = keep ? new Set([...contactPicked].filter((t) => known.has(t))) : new Set(contactItems.filter((c) => c.exempt).map((c) => cTail(c.number)));
+  renderContacts();
+}
+async function contactTask(button, work) {
+  if (contactBusy) return;
+  contactBusy = true;
+  button.disabled = true;
+  try {
+    await work();
+  } catch (err) {
+    contactStatus("Olmadı: " + (err.message || "bilinmeyen hata"));
+  } finally {
+    contactBusy = false;
+    button.disabled = false;
+    $("contactSave").disabled = !contactItems.some((c) => contactPicked.has(cTail(c.number)) !== c.exempt);
+  }
+}
+/** Rehber dosyasindan yalnizca ad ve telefon satirlarini birakir (fotograflar sunucuya gonderilmez). */
+function slimVcf(text) {
+  const out = [];
+  let keep = false; // bu alan (ve devam satirlari) gonderilecek mi
+  let qp = false; // alan quoted-printable mi: oyleyse "=" ile biten satir bir sonrakinde devam eder
+  let soft = false;
+  for (const line of text.split(/\r?\n/)) {
+    const cont = soft || /^[ \t]/.test(line);
+    if (!cont) {
+      keep = /^(BEGIN:VCARD|END:VCARD|([\w-]+\.)?(FN|N|TEL)[;:])/i.test(line);
+      qp = /QUOTED-PRINTABLE/i.test(line.slice(0, Math.max(0, line.indexOf(":"))));
+    }
+    if (keep) out.push(line);
+    soft = qp && line.endsWith("=");
+  }
+  return out.join("\n");
+}
+
+$("contactOpen").addEventListener("click", async () => {
+  $("contactSearch").value = "";
+  contactItems = [];
+  contactPicked = new Set();
+  $("contactList").replaceChildren(el("p", { className: "empty", textContent: "Rehber yükleniyor…" }));
+  $("contactPhone").classList.toggle("hidden", !("contacts" in navigator && "ContactsManager" in window));
+  $("contactFile").classList.toggle("hidden", /; wv\)/.test(navigator.userAgent)); // uygulama icinde dosya secilemiyor
+  $("contactDlg").showModal();
+  await loadContacts().catch((err) => contactStatus("Rehber açılamadı: " + err.message));
+  // Rehber bossa ve WhatsApp bagliysa ilk seferde kendiliginden iste
+  if (!contactSaved) $("contactRefresh").click();
+});
+$("contactClose").addEventListener("click", () => $("contactDlg").close());
+$("contactSearch").addEventListener("input", renderContacts);
+$("contactList").addEventListener("change", (e) => {
+  const tail = e.target.dataset?.tail;
+  if (!tail) return;
+  if (e.target.checked) contactPicked.add(tail); else contactPicked.delete(tail);
+  contactStatus();
+});
+$("contactAll").addEventListener("click", () => { for (const c of contactMatches()) contactPicked.add(cTail(c.number)); renderContacts(); });
+$("contactNone").addEventListener("click", () => {
+  if ($("contactSearch").value.trim()) for (const c of contactMatches()) contactPicked.delete(cTail(c.number)); else contactPicked.clear();
+  renderContacts();
+});
+$("contactRefresh").addEventListener("click", () => contactTask($("contactRefresh"), async () => {
+  contactStatus("WhatsApp rehberi isteniyor…");
+  const r = await api("/api/contacts/refresh", {});
+  if (r.error) return contactStatus(r.error);
+  await loadContacts({ keep: true });
+  contactStatus(r.started === false ? "Rehber az önce yenilendi" : r.added ? `${r.added} yeni kişi geldi` : "Rehber güncel");
+}));
+$("contactPhone").addEventListener("click", () => contactTask($("contactPhone"), async () => {
+  const picked = await navigator.contacts.select(["name", "tel"], { multiple: true });
+  const contacts = picked.flatMap((p) => (p.tel || []).map((tel) => ({ number: tel, name: (p.name || [])[0] || "" })));
+  if (!contacts.length) return;
+  const r = await api("/api/contacts/import", { contacts });
+  if (r.error) return contactStatus(r.error);
+  await loadContacts({ keep: true });
+  for (const n of r.numbers || []) contactPicked.add(cTail(n));
+  renderContacts();
+  contactStatus(`${r.count} kişi alındı ve seçildi`);
+}));
+$("contactFile").addEventListener("click", () => $("contactFileInput").click());
+$("contactFileInput").addEventListener("change", () => contactTask($("contactFile"), async () => {
+  const file = $("contactFileInput").files[0];
+  $("contactFileInput").value = "";
+  if (!file) return;
+  if (file.size > 40 * 1024 * 1024) return contactStatus("Dosya çok büyük (en çok 40 MB)");
+  const vcf = slimVcf(await file.text());
+  if (vcf.length > 5_500_000) return contactStatus("Dosyada çok fazla kişi var; rehberi iki parça halinde dışa aktar");
+  const r = await api("/api/contacts/import", { vcf });
+  if (r.error) return contactStatus(r.error === "Telefon numarası bulunamadı" ? "Bu dosyada kişi bulunamadı. Telefonun Kişiler uygulamasından “Dışa aktar” ile alınan .vcf dosyasını seç." : r.error);
+  await loadContacts({ keep: true });
+  contactStatus(`${r.count} kişi rehbere eklendi; muaf tutacaklarını işaretle`);
+}));
+$("contactSave").addEventListener("click", () => contactTask($("contactSave"), async () => {
+  const add = contactItems.filter((c) => !c.exempt && contactPicked.has(cTail(c.number))).map((c) => ({ number: c.number, name: c.name }));
+  const remove = contactItems.filter((c) => c.exempt && !contactPicked.has(cTail(c.number))).map((c) => c.number);
+  if (!add.length && !remove.length) return $("contactDlg").close();
+  const parts = [add.length ? `${add.length} kişi bottan muaf tutulacak` : "", remove.length ? `${remove.length} kişinin muafiyeti kalkacak` : ""].filter(Boolean).join(", ");
+  if (!confirm(`${parts}.\n\nMuaf kişilerin mesajlarını bot almaz, okumaz ve onlara hiçbir şey yazmaz. Onaylıyor musun?`)) return;
+  const r = await api("/api/exempt/bulk", { add, remove });
+  if (r.error) return contactStatus(r.error);
+  $("ignoreNumbers").value = r.ignoreNumbers; // ayar formu eski listeyi geri yazmasin
+  updateExemptCount();
+  chatListSignature = "";
+  $("contactDlg").close();
+  toast(r.full ? `Liste doldu: en çok ${r.total} kişi muaf tutulabilir` : `Kaydedildi: ${r.total} kişi muaf`, Boolean(r.full));
+}));
+$("ignoreNumbers").addEventListener("input", updateExemptCount);
+
 $("chatBack").addEventListener("click", () => { openChat = null; chatListSignature = ""; loadChats(); });
 $("chatExempt").addEventListener("click", async () => {
   if (!openChat) return;
@@ -1175,7 +1379,7 @@ $("chatExempt").addEventListener("click", async () => {
   if (r.error) return toast(r.error);
   openChat = null;
   chatListSignature = "";
-  if (typeof r.ignoreNumbers === "string") $("ignoreNumbers").value = r.ignoreNumbers; // ayar formu eski listeyi geri yazmasin
+  if (typeof r.ignoreNumbers === "string") { $("ignoreNumbers").value = r.ignoreNumbers; updateExemptCount(); } // ayar formu eski listeyi geri yazmasin
   toast("Numara bottan muaf tutuldu");
   await loadChats();
 });
@@ -1288,6 +1492,7 @@ $("siteType").addEventListener("change", toggleSiteFields);
 function fillSettings(s) {
   document.querySelectorAll('input[name="businessType"]').forEach((r) => { r.checked = r.value === s.businessType; });
   for (const id of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "pauseAfterHumanMinutes"]) $(id).value = s[id];
+  updateExemptCount();
   $("notifyOwner").checked = s.notifyOwner;
   $("replyInGroups").checked = s.replyInGroups;
   $("vision").checked = s.vision; $("sendImages").checked = s.sendImages; $("createOrders").checked = s.site.createOrders;

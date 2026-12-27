@@ -268,13 +268,15 @@ export function parseExemptList(text) {
 
 export const formatExemptList = (list) => list.map((p) => (p.name ? `${p.number} ${p.name}` : p.number)).join("\n");
 
-let exemptCache = { key: null, tails: new Set() };
+let exemptCache = { list: null, owner: null, tails: new Set() };
 function exemptTails() {
-  const key = `${settings.ignoreNumbers || ""}|${settings.ownerNumber || ""}`;
-  if (exemptCache.key !== key) {
-    const tails = new Set(parseExemptList(settings.ignoreNumbers).map((p) => tail10(p.number)));
-    tails.delete(tail10(settings.ownerNumber)); // bildirimlerin gittigi numara muaf tutulamaz
-    exemptCache = { key, tails };
+  // Her mesajda defalarca cagrilir: binlerce kisilik listede metin birlestirmek yerine iki alani ayri karsilastirir
+  const list = settings.ignoreNumbers || "";
+  const owner = settings.ownerNumber || "";
+  if (exemptCache.list !== list || exemptCache.owner !== owner) {
+    const tails = new Set(parseExemptList(list).map((p) => tail10(p.number)));
+    tails.delete(tail10(owner)); // bildirimlerin gittigi numara muaf tutulamaz
+    exemptCache = { list, owner, tails };
   }
   return exemptCache.tails;
 }

@@ -38,6 +38,7 @@ import { generateReply, generateAdminReply, presentationCommand, comparePrices, 
 import { detectLang } from "./sales.js";
 import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
 import { runAutomation } from "./automation.js";
+import { upsertContacts } from "./contacts.js";
 import { logPriceGap, tradeInOwnerText, isStopWord, scheduleFeedback } from "./features.js";
 import {
   isWithinHours,
@@ -174,6 +175,35 @@ async function isExemptContact(jid, ids) {
   if (lid && phone) lidPhones.set(lid, phone);
   if (!phone && lid) phone = await phoneOfLid(lid);
   return isExempt(jid, phone);
+}
+
+// ---------- Rehber ----------
+/** WhatsApp'in gonderdigi rehber kayitlarini (ad + numara) saklar. Mesaj icerigi alinmaz. */
+async function rememberContacts(list) {
+  const found = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const id = typeof c?.id === "string" ? c.id : "";
+    const lid = [c?.lid, id].find((v) => typeof v === "string" && v.endsWith("@lid")) || "";
+    let phone = phoneOf(c?.phoneNumber) || phoneOf(id);
+    if (lid && phone) lidPhones.set(lid, phone);
+    if (!phone && lid) phone = await phoneOfLid(lid);
+    if (!phone || phone === state.me?.number) continue;
+    found.push({ number: `+${phone}`, name: c.name || c.verifiedName || "", notify: c.notify || "" });
+  }
+  return upsertContacts(found).length;
+}
+
+let lastContactSync = 0;
+/** Rehberi WhatsApp'tan bastan ister (telefondaki kayitli kisiler). Dakikada en cok bir kez. */
+export async function refreshContacts() {
+  const socket = sock;
+  if (!socket || state.connection !== "bagli") throw new Error("WhatsApp bağlı değil; önce QR kodu okut");
+  if (Date.now() - lastContactSync < 60_000) return false;
+  lastContactSync = Date.now();
+  // Rehber, WhatsApp'in "critical_unblock_low" esitleme paketindedir; surumu sifirlaninca tamami yeniden gelir
+  await socket.authState.keys.set({ "app-state-sync-version": { critical_unblock_low: null } });
+  await socket.resyncAppState(["critical_unblock_low"], false);
+  return true;
 }
 
 async function sendContent(jid, content) {
@@ -900,6 +930,14 @@ export async function startWhatsApp() {
       }
     }
   });
+
+  const onContacts = (list) => {
+    if (myGeneration !== generation) return;
+    rememberContacts(list).catch((err) => log(`Rehber işlenemedi: ${err.message}`, "error"));
+  };
+  socket.ev.on("contacts.upsert", onContacts);
+  socket.ev.on("contacts.update", onContacts);
+  socket.ev.on("messaging-history.set", ({ contacts }) => onContacts(contacts)); // yalnizca kisi adlari; mesajlar alinmaz
 
   socket.ev.on("call", (calls) => {
     if (myGeneration !== generation) return;

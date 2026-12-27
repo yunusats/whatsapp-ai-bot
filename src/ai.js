@@ -1106,7 +1106,8 @@ export async function generateAdminReply(ctx) {
           if (islem === "ekle") list.push({ number, name: String(ad || "").replace(/[\n,;\d]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) });
           saveSettings({ ignoreNumbers: formatExemptList(list) });
         }
-        return JSON.stringify({ muaf_numaralar: list.map((p) => ({ numara: p.number, ad: p.name || undefined })) });
+        // Rehberden toplu eklenen liste cok uzun olabilir: tamami modele verilmez
+        return JSON.stringify({ toplam: list.length, muaf_numaralar: list.slice(0, 50).map((p) => ({ numara: p.number, ad: p.name || undefined })), not: list.length > 50 ? "Yalnızca ilk 50 kişi gösterildi; tam liste panelde: Ayarlar › Kimlere cevap verilsin?" : undefined });
       },
     }),
     betaTool({

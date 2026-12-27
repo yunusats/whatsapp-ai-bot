@@ -43,7 +43,9 @@ import {
   isSleeping,
   notifyCustomer,
   sendDailyReport,
+  refreshContacts,
 } from "./whatsapp.js";
+import { listContacts, upsertContacts, bulkExempt, parseVcf, contactCount, MAX_EXEMPT } from "./contacts.js";
 import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
 import { testNvidia, NVIDIA_MODEL_RE } from "./nvidia.js";
@@ -102,8 +104,12 @@ app.use((req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method) || /^application\/json\b/i.test(req.headers["content-type"] || "")) return next();
   res.status(415).json({ error: "JSON gerekli" });
 });
-app.use(express.json({ limit: "200kb" }));
+// Rehber ve uzun muaf listesi buyuk govde tasir: bunlar ancak giris kontrolunden sonra okunur.
+const BIG_BODY_PATHS = new Set(["/api/contacts/import", "/api/exempt/bulk", "/api/settings"]);
+const smallJson = express.json({ limit: "200kb" });
+app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? next() : smallJson(req, res, next)));
 installAuth(app, { log });
+app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? express.json({ limit: "6mb" })(req, res, next) : next()));
 app.use(express.static(path.join(here, "..", "public")));
 
 // Guncelleme bekleniyorken panel kilitlidir: yalnizca durum ve guncelleme uclari calisir.
@@ -179,7 +185,7 @@ app.post("/api/settings", (req, res) => {
   for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch", "personalMode", "lookupNotice", "callVoice"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
-  if (typeof body.ignoreNumbers === "string") patch.ignoreNumbers = formatExemptList(parseExemptList(body.ignoreNumbers.slice(0, 20000)).slice(0, 500));
+  if (typeof body.ignoreNumbers === "string") patch.ignoreNumbers = formatExemptList(parseExemptList(body.ignoreNumbers.slice(0, 400000)).slice(0, MAX_EXEMPT));
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
@@ -418,6 +424,55 @@ app.post("/api/chats/:id/exempt", (req, res) => {
   saveSettings({ ignoreNumbers: formatExemptList(parseExemptList(formatExemptList(list))) });
   log(`Numara bottan muaf tutuldu: …${number.slice(-4)}`);
   res.json({ ok: true, exempt: getChat(id) === null, ignoreNumbers: getSettings().ignoreNumbers });
+});
+
+// ---------- Rehber ve toplu muafiyet (yalnizca isletme sahibi) ----------
+const ownerOnly = (req, res) => {
+  if (isOwner(req)) return true;
+  res.status(403).json({ error: "Bu işlem için yetkin yok" });
+  return false;
+};
+
+app.get("/api/contacts", (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  res.json({ contacts: listContacts(), saved: contactCount(), connected: getStatus().connection === "bagli", limit: MAX_EXEMPT });
+});
+
+/** Rehberi WhatsApp'tan yeniden ister. */
+app.post("/api/contacts/refresh", async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  try {
+    const before = contactCount();
+    const started = await refreshContacts();
+    if (started) await new Promise((resolve) => setTimeout(resolve, 600)); // gelen kayitlar islensin
+    res.json({ ok: true, started, saved: contactCount(), added: Math.max(0, contactCount() - before) });
+  } catch (err) {
+    log(`Rehber yenilenemedi: ${err.message}`, "error");
+    res.status(400).json({ error: /bağlı değil/.test(err.message) ? err.message : "Rehber WhatsApp'tan alınamadı; biraz sonra yeniden dene" });
+  }
+});
+
+/** Telefon rehberinden secilen kisileri ya da .vcf dosyasini rehbere ekler. */
+app.post("/api/contacts/import", (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  const body = req.body || {};
+  let list = [];
+  if (typeof body.vcf === "string") list = parseVcf(body.vcf.slice(0, 6_000_000));
+  else if (Array.isArray(body.contacts)) list = body.contacts.slice(0, 20000).map((c) => ({ number: String(c?.number ?? "").slice(0, 40), name: String(c?.name ?? "").slice(0, 80) }));
+  const numbers = upsertContacts(list);
+  if (!numbers.length) return res.status(400).json({ error: "Telefon numarası bulunamadı" });
+  res.json({ ok: true, count: numbers.length, numbers });
+});
+
+/** Secilen kisileri toplu halde muaf tutar / muafiyetten cikarir. */
+app.post("/api/exempt/bulk", (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  const body = req.body || {};
+  const add = (Array.isArray(body.add) ? body.add : []).slice(0, 20000).map((c) => ({ number: String(c?.number ?? "").slice(0, 40), name: String(c?.name ?? "").slice(0, 80) }));
+  const remove = (Array.isArray(body.remove) ? body.remove : []).slice(0, 20000).map((n) => String(n ?? "").slice(0, 40));
+  const result = bulkExempt({ add, remove });
+  if (result.added || result.removed) log(`Muaf listesi güncellendi: ${result.added} eklendi, ${result.removed} çıkarıldı (toplam ${result.total})`);
+  res.json({ ok: true, ...result });
 });
 
 app.post("/api/chats/:id/send", async (req, res) => {
