@@ -1,23 +1,30 @@
 package com.yunusats.whatsappaibot;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.ContactsContract;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,6 +36,9 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Yonetim panelini uygulama icinde acar. Sunucu adresi derleme sirasinda gomulebilir (BuildConfig.DEFAULT_SERVER);
@@ -42,10 +52,14 @@ public class MainActivity extends Activity {
     private static final int ACCENT = Color.rgb(15, 107, 79);
     private static final int PAPER = Color.rgb(244, 241, 234);
     private static final int MUTED = Color.rgb(107, 118, 111);
+    private static final int REQ_CONTACTS = 41;
+    private static final int REQ_FILE = 42;
+    private static final int MAX_CONTACTS = 20000;
 
     private SharedPreferences prefs;
     private WebView web;
     private String baseUrl;
+    private ValueCallback<Uri[]> fileCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,6 +236,27 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Onay pencereleri (confirm/alert) ve dosya secme (rehber dosyasi, fiyat listesi) icin gerekli.
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try {
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*"); // .vcf dosyalari farkli turlerle kaydedildigi icin tur suzulmez
+                    startActivityForResult(Intent.createChooser(pick, "Dosya seç"), REQ_FILE);
+                } catch (Exception e) {
+                    fileCallback = null;
+                    callback.onReceiveValue(null);
+                    Toast.makeText(MainActivity.this, "Dosya seçici açılamadı", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+        });
+        view.addJavascriptInterface(new Bridge(), "AndroidBot");
+
         // Siparisleri Excel dosyasi olarak indirme: oturum cereziyle birlikte Indirilenler klasorune kaydedilir.
         view.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             try {
@@ -242,6 +277,98 @@ public class MainActivity extends Activity {
 
         setContentView(view);
         view.loadUrl(baseUrl + "/");
+    }
+
+    /** Kopru yalnizca panelin kendi sayfasi acikken calisir. */
+    private boolean onPanelPage() {
+        if (web == null || baseUrl == null) return false;
+        String url = web.getUrl();
+        if (url == null) return false;
+        Uri now = Uri.parse(url);
+        String host = Uri.parse(baseUrl).getHost();
+        return "https".equals(now.getScheme()) && host != null && host.equals(now.getHost());
+    }
+
+    private boolean contactsGranted() {
+        return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Panelin "Rehberden sec" ekrani icin telefon rehberi koprusu (window.AndroidBot). */
+    private class Bridge {
+        @JavascriptInterface
+        public boolean contactsAllowed() {
+            return contactsGranted();
+        }
+
+        @JavascriptInterface
+        public boolean canChooseFile() {
+            return true;
+        }
+
+        /** Rehberi okur ve sayfadaki window.onAndroidContacts(liste, hata) islevine verir. Izin yoksa once izin ister. */
+        @JavascriptInterface
+        public void pickContacts() {
+            runOnUiThread(() -> {
+                if (!onPanelPage()) return;
+                if (contactsGranted()) {
+                    sendContacts();
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS);
+                }
+            });
+        }
+    }
+
+    private void sendContacts() {
+        new Thread(() -> {
+            JSONArray list = new JSONArray();
+            String error = null;
+            try (Cursor cursor = getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")) {
+                while (cursor != null && cursor.moveToNext() && list.length() < MAX_CONTACTS) {
+                    String name = cursor.getString(0);
+                    String number = cursor.getString(1);
+                    if (number == null || number.isEmpty()) continue;
+                    JSONObject item = new JSONObject();
+                    item.put("name", name == null ? "" : name);
+                    item.put("number", number);
+                    list.put(item);
+                }
+            } catch (Exception e) {
+                error = "Telefon rehberi okunamadı";
+            }
+            final String json = error == null ? list.toString() : "null";
+            final String message = error;
+            runOnUiThread(() -> contactsReply(json, message));
+        }).start();
+    }
+
+    private void contactsReply(String json, String error) {
+        if (!onPanelPage()) return;
+        web.evaluateJavascript("window.onAndroidContacts && window.onAndroidContacts(" + json + ","
+                + (error == null ? "null" : JSONObject.quote(error)) + ")", null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_CONTACTS) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            sendContacts();
+        } else {
+            contactsReply("null", "Rehber izni verilmedi. Telefonun Ayarlar > Uygulamalar bölümünden bu uygulamaya Kişiler iznini ver.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE || fileCallback == null) return;
+        Uri[] result = resultCode == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null;
+        fileCallback.onReceiveValue(result);
+        fileCallback = null;
     }
 
     @Override

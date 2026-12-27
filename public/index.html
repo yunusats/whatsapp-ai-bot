@@ -204,6 +204,11 @@
   .contact-more { color: var(--ink2); font-size: 13.5px; text-align: center; padding: 14px 18px; }
   .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); }
   .sheet-foot span { color: var(--ink2); font-size: 14px; }
+  dialog.ask { border: 0; padding: 22px 20px 16px; margin: auto; border-radius: 18px; background: var(--surface); color: var(--ink); width: min(400px, calc(100vw - 40px)); max-width: none; box-shadow: 0 24px 64px rgba(0, 0, 0, .32); }
+  dialog.ask::backdrop { background: rgba(0, 0, 0, .42); }
+  dialog.ask p { margin: 0 0 18px; white-space: pre-wrap; font-size: 15.5px; line-height: 1.45; }
+  .ask-btns { display: flex; gap: 10px; }
+  .ask-btns .btn { flex: 1; }
   .exempt-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: -2px 0 14px; }
   .exempt-tools span { color: var(--ink2); font-size: 13.5px; }
   @media (max-width: 560px) {
@@ -305,6 +310,13 @@
     <div class="sheet-foot">
       <span id="contactCount" role="status" aria-live="polite"></span>
       <button type="button" class="btn" id="contactSave">Kaydet</button>
+    </div>
+  </dialog>
+  <dialog class="ask" id="askDlg" aria-labelledby="askText">
+    <p id="askText"></p>
+    <div class="ask-btns">
+      <button type="button" class="btn ghost" id="askNo">Vazgeç</button>
+      <button type="button" class="btn" id="askYes">Onayla</button>
     </div>
   </dialog>
 
@@ -959,6 +971,20 @@ function showTab(name) {
 }
 document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
 
+/** Onay sorusu. Tarayicinin kendi penceresi (confirm) Android uygulamasinda gorunmedigi icin sayfanin icinde sorulur. */
+function ask(text) {
+  const dlg = $("askDlg");
+  if (typeof dlg.showModal !== "function") return Promise.resolve(window.confirm(text));
+  return new Promise((resolve) => {
+    let answer = false;
+    $("askText").textContent = text;
+    $("askYes").onclick = () => { answer = true; dlg.close(); };
+    $("askNo").onclick = () => dlg.close();
+    dlg.addEventListener("close", () => resolve(answer), { once: true });
+    dlg.showModal();
+  });
+}
+
 let toastTimer = null;
 function toast(text, bad = false) {
   const t = $("toast");
@@ -1063,7 +1089,7 @@ $("botEnabled").addEventListener("change", async (e) => {
   refreshStatus();
 });
 $("logoutBtn").addEventListener("click", async () => {
-  if (!confirm("WhatsApp oturumu kapatılsın mı? Yeniden bağlanmak için QR kodu tekrar okutman gerekir.")) return;
+  if (!await ask("WhatsApp oturumu kapatılsın mı? Yeniden bağlanmak için QR kodu tekrar okutman gerekir.")) return;
   await api("/api/logout", {}); refreshStatus();
 });
 
@@ -1224,6 +1250,57 @@ let contactItems = [];
 let contactPicked = new Set(); // secili kisilerin numaralarinin son 10 hanesi
 let contactBusy = false;
 let contactSaved = 0; // WhatsApp'tan ya da dosyadan gelmis rehber kaydi sayisi
+let contactConnected = false;
+let contactLocal = []; // telefon rehberinden okunanlar: yalnizca bu ekranda durur, sunucuya isaretlenenler gider
+const collatorTr = new Intl.Collator("tr", { sensitivity: "base", numeric: true });
+/** Android uygulamasinin telefon rehberi koprusu (yeni surumde var). */
+const androidBot = () => (window.AndroidBot && typeof window.AndroidBot.pickContacts === "function" ? window.AndroidBot : null);
+const inAndroidApp = () => /; wv\)/.test(navigator.userAgent);
+function normPhone(value) {
+  const raw = String(value ?? "").trim();
+  let n = raw.replace(/\D/g, "");
+  if (raw.startsWith("+")) return n.length >= 8 && n.length <= 15 ? n : "";
+  if (n.startsWith("00")) n = n.slice(2);
+  else if (n.length === 11 && n.startsWith("0")) n = "90" + n.slice(1);
+  else if (n.length === 10 && n.startsWith("5")) n = "90" + n;
+  return n.length >= 10 && n.length <= 15 ? n : "";
+}
+let phoneWaiter = null;
+window.onAndroidContacts = (list, error) => { const done = phoneWaiter; phoneWaiter = null; done?.({ list, error }); };
+function readPhoneBook() {
+  return new Promise((resolve) => {
+    phoneWaiter = resolve;
+    setTimeout(() => { if (phoneWaiter === resolve) { phoneWaiter = null; resolve({ error: "Telefon rehberi okunamadı; yeniden dene" }); } }, 90000);
+    androidBot().pickContacts();
+  });
+}
+async function loadPhoneBook() {
+  contactStatus("Telefon rehberi okunuyor…");
+  const { list, error } = await readPhoneBook();
+  if (error || !Array.isArray(list)) return contactStatus(error || "Telefon rehberi okunamadı");
+  const seen = new Set();
+  contactLocal = [];
+  for (const item of list) {
+    const number = normPhone(item?.number);
+    if (!number || seen.has(cTail(number))) continue;
+    seen.add(cTail(number));
+    contactLocal.push({ number, name: String(item.name || "").replace(/\s+/g, " ").trim().slice(0, 60), exempt: false });
+  }
+  mergeContacts();
+  renderContacts();
+  contactStatus(contactLocal.length ? `Telefon rehberinden ${contactLocal.length} kişi geldi` : "Telefon rehberinde numara bulunamadı");
+}
+let contactServer = [];
+/** Sunucudaki liste + telefon rehberi: muaf olanlar ustte, gerisi ada gore. */
+function mergeContacts() {
+  const have = new Map(contactServer.map((c) => [cTail(c.number), c]));
+  const extra = [];
+  for (const c of contactLocal) {
+    const old = have.get(cTail(c.number));
+    if (old) { if (!old.name && c.name) old.name = c.name; } else extra.push(c);
+  }
+  contactItems = [...contactServer, ...extra].sort((a, b) => Number(b.exempt) - Number(a.exempt) || (!a.name === !b.name ? collatorTr.compare(a.name || a.number, b.name || b.number) : a.name ? -1 : 1));
+}
 
 function updateExemptCount() {
   const n = $("ignoreNumbers").value.split(/[\n,;]+/).filter((line) => /\d{7}/.test(line.replace(/[^\d]/g, ""))).length;
@@ -1246,7 +1323,8 @@ function renderContacts() {
   list.replaceChildren();
   $("contactAll").textContent = $("contactSearch").value.trim() ? "Bulunanları seç" : "Hepsini seç";
   if (!contactItems.length) {
-    list.append(el("p", { className: "empty", textContent: "Rehber henüz boş. WhatsApp bağlıyken “WhatsApp rehberini yenile”ye dokun; kişilerin birkaç saniyede gelir." }));
+    const phone = androidBot() ? " Ya da “Telefon rehberinden al”a dokun." : inAndroidApp() ? " Telefon rehberini doğrudan almak için uygulamanın yeni sürümünü kur." : "";
+    list.append(el("p", { className: "empty", textContent: (contactConnected ? "Rehber henüz boş. “WhatsApp rehberini yenile”ye dokun; kişilerin birkaç saniyede gelir." : "WhatsApp bağlı değil, bu yüzden WhatsApp rehberin gelmiyor. Önce Ana sayfa'dan WhatsApp'ı bağla.") + phone }));
   } else if (!found.length) {
     list.append(el("p", { className: "empty", textContent: "Bu aramaya uyan kişi yok." }));
   }
@@ -1261,8 +1339,10 @@ function renderContacts() {
 async function loadContacts({ keep = false } = {}) {
   const r = await api("/api/contacts");
   if (r.error) return contactStatus(r.error);
-  contactItems = (r.contacts || []).sort((a, b) => Number(b.exempt) - Number(a.exempt)); // muaf olanlar en ustte, gerisi ada gore
+  contactServer = r.contacts || [];
   contactSaved = r.saved || 0;
+  contactConnected = Boolean(r.connected);
+  mergeContacts();
   const known = new Set(contactItems.map((c) => cTail(c.number)));
   contactPicked = keep ? new Set([...contactPicked].filter((t) => known.has(t))) : new Set(contactItems.filter((c) => c.exempt).map((c) => cTail(c.number)));
   renderContacts();
@@ -1304,12 +1384,18 @@ $("contactOpen").addEventListener("click", async () => {
   contactItems = [];
   contactPicked = new Set();
   $("contactList").replaceChildren(el("p", { className: "empty", textContent: "Rehber yükleniyor…" }));
-  $("contactPhone").classList.toggle("hidden", !("contacts" in navigator && "ContactsManager" in window));
-  $("contactFile").classList.toggle("hidden", /; wv\)/.test(navigator.userAgent)); // uygulama icinde dosya secilemiyor
+  contactLocal = [];
+  contactServer = [];
+  const bot = androidBot();
+  $("contactPhone").classList.toggle("hidden", !bot && !("contacts" in navigator && "ContactsManager" in window));
+  $("contactFile").classList.toggle("hidden", inAndroidApp() && !bot); // eski uygulama surumunde dosya secilemiyor
   $("contactDlg").showModal();
   await loadContacts().catch((err) => contactStatus("Rehber açılamadı: " + err.message));
-  // Rehber bossa ve WhatsApp bagliysa ilk seferde kendiliginden iste
-  if (!contactSaved) $("contactRefresh").click();
+  // Izin onceden verildiyse telefon rehberi kendiliginden gelir; WhatsApp bagliysa ve rehber bossa o da istenir
+  let allowed = false;
+  try { allowed = Boolean(bot && bot.contactsAllowed()); } catch { /* eski kopru */ }
+  if (allowed) $("contactPhone").click();
+  else if (contactConnected && !contactSaved) $("contactRefresh").click();
 });
 $("contactClose").addEventListener("click", () => $("contactDlg").close());
 $("contactSearch").addEventListener("input", renderContacts);
@@ -1332,6 +1418,7 @@ $("contactRefresh").addEventListener("click", () => contactTask($("contactRefres
   contactStatus(r.started === false ? "Rehber az önce yenilendi" : r.added ? `${r.added} yeni kişi geldi` : "Rehber güncel");
 }));
 $("contactPhone").addEventListener("click", () => contactTask($("contactPhone"), async () => {
+  if (androidBot()) return loadPhoneBook();
   const picked = await navigator.contacts.select(["name", "tel"], { multiple: true });
   const contacts = picked.flatMap((p) => (p.tel || []).map((tel) => ({ number: tel, name: (p.name || [])[0] || "" })));
   if (!contacts.length) return;
@@ -1360,7 +1447,7 @@ $("contactSave").addEventListener("click", () => contactTask($("contactSave"), a
   const remove = contactItems.filter((c) => c.exempt && !contactPicked.has(cTail(c.number))).map((c) => c.number);
   if (!add.length && !remove.length) return $("contactDlg").close();
   const parts = [add.length ? `${add.length} kişi bottan muaf tutulacak` : "", remove.length ? `${remove.length} kişinin muafiyeti kalkacak` : ""].filter(Boolean).join(", ");
-  if (!confirm(`${parts}.\n\nMuaf kişilerin mesajlarını bot almaz, okumaz ve onlara hiçbir şey yazmaz. Onaylıyor musun?`)) return;
+  if (!await ask(`${parts}.\n\nMuaf kişilerin mesajlarını bot almaz, okumaz ve onlara hiçbir şey yazmaz. Onaylıyor musun?`)) return;
   const r = await api("/api/exempt/bulk", { add, remove });
   if (r.error) return contactStatus(r.error);
   $("ignoreNumbers").value = r.ignoreNumbers; // ayar formu eski listeyi geri yazmasin
@@ -1374,7 +1461,7 @@ $("ignoreNumbers").addEventListener("input", updateExemptCount);
 $("chatBack").addEventListener("click", () => { openChat = null; chatListSignature = ""; loadChats(); });
 $("chatExempt").addEventListener("click", async () => {
   if (!openChat) return;
-  if (!confirm("Bu numara bottan muaf tutulsun mu?\n\nBot mesajlarını artık hiç almaz, kaydetmez ve ona hiçbir şey yazmaz. Sohbet bu listeden kalkar; mesajlar yalnızca WhatsApp'ında görünür.\n\nGeri almak için: Ayarlar › Kimlere cevap verilsin? › Bottan muaf numaralar.")) return;
+  if (!await ask("Bu numara bottan muaf tutulsun mu?\n\nBot mesajlarını artık hiç almaz, kaydetmez ve ona hiçbir şey yazmaz. Sohbet bu listeden kalkar; mesajlar yalnızca WhatsApp'ında görünür.\n\nGeri almak için: Ayarlar › Kimlere cevap verilsin? › Bottan muaf numaralar.")) return;
   const r = await api(`/api/chats/${encodeURIComponent(openChat.id)}/exempt`, {});
   if (r.error) return toast(r.error);
   openChat = null;
@@ -1657,7 +1744,7 @@ async function loadOrders() {
     const paidBtn = el("button", { className: "btn ghost", type: "button", textContent: o.paid ? "Ödendi ✓ (geri al)" : "Ödeme alındı" });
     paidBtn.addEventListener("click", async () => { told(await api(`/api/orders/${o.no}/paid`, { paid: !o.paid })); loadOrders(); });
     const del = el("button", { className: "btn danger", textContent: "Sil" });
-    del.addEventListener("click", async () => { if (confirm(`#${o.no} numaralı kayıt silinsin mi?`)) { await api(`/api/orders/${o.no}`, undefined, "DELETE"); loadOrders(); refreshStatus(); } });
+    del.addEventListener("click", async () => { if (await ask(`#${o.no} numaralı kayıt silinsin mi?`)) { await api(`/api/orders/${o.no}`, undefined, "DELETE"); loadOrders(); refreshStatus(); } });
     const line = (label, value) => value ? el("div", {}, el("b", { textContent: label + ": " }), value) : null;
     const track = el("input", { type: "text", value: o.tracking || "", placeholder: "Kargo takip no / teslimat notu", ariaLabel: "Kargo takip bilgisi" });
     const trackBtn = el("button", { className: "btn ghost", type: "button", textContent: "Kaydet" });
@@ -1697,7 +1784,7 @@ async function loadService() {
     const price = el("input", { type: "text", value: x.price || "", placeholder: "Ücret", ariaLabel: "Ücret" });
     price.addEventListener("change", async () => { const u = await api(`/api/repairs/${x.no}`, { price: price.value }); toast(u.error || "Kaydedildi", Boolean(u.error)); });
     const del = el("button", { className: "btn danger owner-only", type: "button", textContent: "Sil" });
-    del.addEventListener("click", async () => { if (confirm(`${x.no} numaralı servis kaydı silinsin mi?`)) { await api(`/api/repairs/${x.no}`, undefined, "DELETE"); loadService(); refreshStatus(); } });
+    del.addEventListener("click", async () => { if (await ask(`${x.no} numaralı servis kaydı silinsin mi?`)) { await api(`/api/repairs/${x.no}`, undefined, "DELETE"); loadService(); refreshStatus(); } });
     return el("div", { className: "learn" },
       el("div", { className: "qa" },
         el("div", {}, el("b", { textContent: `Fiş ${x.no} — ` }), x.device),
@@ -1711,7 +1798,7 @@ async function loadService() {
   const w = await api("/api/warranties");
   listInto("warList", w.map((x) => {
     const del = el("button", { className: "btn danger owner-only", type: "button", textContent: "Sil" });
-    del.addEventListener("click", async () => { if (confirm("Garanti kaydı silinsin mi?")) { await api(`/api/warranties/${x.id}`, undefined, "DELETE"); loadService(); } });
+    del.addEventListener("click", async () => { if (await ask("Garanti kaydı silinsin mi?")) { await api(`/api/warranties/${x.id}`, undefined, "DELETE"); loadService(); } });
     const left = Math.ceil((x.endsAt - Date.now()) / 86400000);
     return el("div", { className: "learn" },
       el("div", { className: "qa" },
@@ -1763,7 +1850,7 @@ async function loadSales() {
     const close = el("button", { className: "btn ghost", type: "button", textContent: "Kapat" });
     close.addEventListener("click", async () => { await api(`/api/tradeins/${x.no}/status`, { status: "red" }); loadSales(); refreshStatus(); });
     const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
-    del.addEventListener("click", async () => { if (confirm(`${x.no} numaralı takas talebi silinsin mi?`)) { await api(`/api/tradeins/${x.no}`, undefined, "DELETE"); loadSales(); refreshStatus(); } });
+    del.addEventListener("click", async () => { if (await ask(`${x.no} numaralı takas talebi silinsin mi?`)) { await api(`/api/tradeins/${x.no}`, undefined, "DELETE"); loadSales(); refreshStatus(); } });
     return el("div", { className: "learn" },
       el("div", { className: "qa" },
         el("div", {}, el("b", { textContent: `#${x.no} — ` }), x.device),
@@ -1779,7 +1866,7 @@ async function loadSales() {
 $("promoSend").addEventListener("click", async () => {
   const text = $("promoText").value.trim();
   if (text.length < 5) { $("promoMsg").textContent = "Mesajı yaz."; return; }
-  if (!confirm("Bu mesaj kampanya almayı kabul eden müşterilere gönderilsin mi?")) return;
+  if (!await ask("Bu mesaj kampanya almayı kabul eden müşterilere gönderilsin mi?")) return;
   const p = await api("/api/promo", { text });
   $("promoMsg").textContent = p.error || "Gönderim başladı ✓";
   if (!p.error) { $("promoText").value = ""; renderPromo(p); }
@@ -1841,7 +1928,7 @@ async function loadAdmin() {
     const get = el("a", { className: "btn ghost", href: `/api/backups/${b.name}/download`, download: `yedek-${b.name}.json`, textContent: "İndir" });
     const back = el("button", { className: "btn danger", type: "button", textContent: "Geri yükle" });
     back.addEventListener("click", async () => {
-      if (!confirm(`${b.name} yedeği geri yüklensin mi? Şu anki veriler bu yedekteki haline döner (önce şimdiki durumun yedeği alınır).`)) return;
+      if (!await ask(`${b.name} yedeği geri yüklensin mi? Şu anki veriler bu yedekteki haline döner (önce şimdiki durumun yedeği alınır).`)) return;
       const r = await api(`/api/backups/${b.name}/restore`, {});
       if (r.error) return toast(r.error, true);
       toast("Geri yüklendi, program yeniden başlıyor");
@@ -1858,7 +1945,7 @@ async function loadAdmin() {
 function renderStaff(s) {
   listInto("staffList", (s.items || []).map((m) => {
     const del = el("button", { className: "btn danger", type: "button", textContent: "Sil" });
-    del.addEventListener("click", async () => { if (confirm(`${m.name} adlı çalışanın hesabı silinsin mi?`)) renderStaff(await api(`/api/staff/${m.id}`, undefined, "DELETE")); });
+    del.addEventListener("click", async () => { if (await ask(`${m.name} adlı çalışanın hesabı silinsin mi?`)) renderStaff(await api(`/api/staff/${m.id}`, undefined, "DELETE")); });
     return el("div", { className: "learn" }, el("div", { className: "qa" }, el("b", { textContent: m.name })), el("div", { className: "acts" }, del));
   }), "Çalışan hesabı yok.");
 }
