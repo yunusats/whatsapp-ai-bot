@@ -31,6 +31,8 @@ import {
   setState,
   bumpStat,
   dayKey,
+  hasExempt,
+  isExemptChat,
 } from "./store.js";
 import { generateReply, generateAdminReply, presentationCommand, comparePrices, translateText } from "./ai.js";
 import { detectLang } from "./sales.js";
@@ -135,8 +137,47 @@ function chatOf(jid) {
 
 const isBotOff = (jid) => Boolean(getChat(jid)?.botOff);
 
+// ---------- Bottan muaf numaralar ----------
+const lidPhones = new Map(); // gizli kimlik (@lid) -> telefon
+
+/** Gizli kimlikle (@lid) gelen kisinin telefonunu WhatsApp'in kendi eslemesinden bulur. */
+async function phoneOfLid(lid) {
+  if (lidPhones.has(lid)) return lidPhones.get(lid);
+  let phone = "";
+  try {
+    phone = phoneOf(await sock?.signalRepository?.lidMapping?.getPNForLID(lid));
+  } catch {
+    /* esleme yok */
+  }
+  if (phone) {
+    lidPhones.set(lid, phone);
+    if (lidPhones.size > 5000) lidPhones.delete(lidPhones.keys().next().value);
+  }
+  return phone;
+}
+
+/** Sohbet ya da telefon muaf listesinde mi? Botun bagli oldugu numara muaf sayilmaz (komutlar ve bildirimler calisir). */
+function isExempt(jid, phone = "") {
+  if (!hasExempt()) return false;
+  const known = phoneOf(jid) || phone;
+  if (known && known === state.me?.number) return false;
+  return isExemptChat(jid, phone);
+}
+
+/** Verilen kimliklerden (sohbet, alternatif kimlik, arayan) biri muaf bir numaraya mi ait? */
+async function isExemptContact(jid, ids) {
+  if (!hasExempt()) return false;
+  const list = ids.filter((id) => typeof id === "string" && id);
+  let phone = list.map(phoneOf).find(Boolean) || "";
+  const lid = list.find((id) => id.endsWith("@lid"));
+  if (lid && phone) lidPhones.set(lid, phone);
+  if (!phone && lid) phone = await phoneOfLid(lid);
+  return isExempt(jid, phone);
+}
+
 async function sendContent(jid, content) {
   if (!sock || state.connection !== "bagli") throw new Error("WhatsApp bağlı değil");
+  if (isExempt(jid)) throw new Error("Bu numara bottan muaf; bot ona yazmaz");
   const echo = { text: String(content.text ?? ""), media: Boolean(content.audio || content.image), ts: Date.now() };
   botSending.set(jid, [...(botSending.get(jid) || []).slice(-9), echo]);
   try {
@@ -177,7 +218,7 @@ async function localize(jid, text) {
 
 /** Sahibin komutuyla ya da ajandadan bir musteriye mesaj gonderir; gecmise yetkili mesaji olarak yazar. */
 export async function sendToCustomer(jid, original) {
-  if (!jid) return false;
+  if (!jid || isExempt(jid)) return false; // muaf numaraya hicbir mesaj gitmez
   try {
     const text = await localize(jid, original);
     await sendText(jid, text);
@@ -216,7 +257,7 @@ export async function notifyCustomer(order, kind) {
   if (!getSettings().notifyCustomer || order.test) return false;
   const original = statusMessage(order, kind);
   const jid = orderChatId(order);
-  if (!original || !jid) return false;
+  if (!original || !jid || isExempt(jid)) return false;
   try {
     const text = await localize(jid, original);
     await sendText(jid, text);
@@ -282,14 +323,13 @@ async function handleCall(call) {
   const sleeping = activeSleep();
   const jid = call.chatId || call.from;
   if (!sleeping || !jid) return;
+  if (await isExemptContact(jid, [call.callerPn, jid, call.from])) return; // muaf numaranin aramasi kayda girmez
   const settings = getSettings();
   const phone = phoneOf(call.callerPn) || phoneOf(jid);
   const first = !sleeping.contacts?.[jid]?.told;
-  const ignored = String(settings.ignoreNumbers || "").split(/[\s,;]+/).map(digits).filter(Boolean);
   const mayWrite =
     settings.botEnabled &&
     !isBotOff(jid) &&
-    !(phone && ignored.includes(phone)) &&
     (settings.replyMode !== "izinli" || isAllowedNumber(phone, settings.allowNumbers));
   const next = noteSleepContact(sleeping, { id: jid, name: getChat(jid)?.name || "", phone, call: true });
   const tell = first && mayWrite && Boolean(next.contacts[jid]);
@@ -415,6 +455,7 @@ async function readMedia(msg, content, fallbackText) {
 }
 
 async function runChat(jid) {
+  if (isExempt(jid)) return; // cevap beklerken muaf listesine eklendi
   const c = chatOf(jid);
   if (c.running) {
     c.dirty = true;
@@ -597,6 +638,13 @@ async function handleIncoming(msg) {
   if (typeof jid !== "string" || !jid || isJidBroadcast(jid) || isJidNewsletter(jid) || jid === "status@broadcast") return;
   const settings = getSettings();
   if (isJidGroup(jid) && !settings.replyInGroups) return;
+  // Muaf numara: mesajin icerigi hic acilmaz, kaydedilmez, okundu isaretlenmez, cevap yazilmaz.
+  // Sahibin o kisiye telefondan yazdiklari da kayda girmez. (Gruplarda gonderene bakilir.)
+  const group = isJidGroup(jid);
+  if (!(group && msg.key.fromMe)) {
+    const ids = group ? [msg.key.participant, msg.key.participantAlt] : [jid, msg.key.remoteJidAlt];
+    if (await isExemptContact(group ? "" : jid, ids)) return;
+  }
 
   const content = normalizeMessageContent(msg.message);
   const plainText = extractText(content);
@@ -633,8 +681,6 @@ async function handleIncoming(msg) {
   }
 
   const phone = phoneOf(jid) || phoneOf(msg.key.remoteJidAlt) || phoneOf(msg.key.participantAlt);
-  const ignored = String(settings.ignoreNumbers || "").split(/[\s,;]+/).map(digits).filter(Boolean);
-  if (phone && ignored.includes(phone)) return;
   if (phone && phone === digits(settings.ownerNumber) && !isJidGroup(jid)) {
     if (phone === state.me?.number) return; // kendine not
     // Sahibi baska bir numaradan "bot ..." yazarsa ya da sesli mesaj gonderirse yonetim komutu;

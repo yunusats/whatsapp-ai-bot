@@ -209,11 +209,12 @@ export function deleteOrder(no) {
 let conversations = readJson("conversations.json", {});
 
 export function getHistory(chatId) {
-  return Object.hasOwn(conversations, chatId) ? conversations[chatId] : [];
+  return Object.hasOwn(conversations, chatId) && !isExemptChat(chatId) ? conversations[chatId] : [];
 }
 
 /** extra: { image: "dosya.jpg", mime } (musteri fotografi) veya { by: "yetkili" } */
 export function appendHistory(chatId, role, text, extra = {}) {
+  if (isExemptChat(chatId)) return; // muaf numaranin yazismasi kayda girmez
   const list = (conversations[chatId] ||= []);
   list.push({ role, text, ts: Date.now(), ...extra });
   const limit = Math.max(4, Number(settings.historyLimit) || 20);
@@ -234,10 +235,67 @@ export function clearHistory(chatId) {
 // { [chatId]: { phone, name, botOff, lastTs, lastText, lastRole } }
 let chats = readJson("chats.json", {});
 
-export const getChats = () => chats;
-export const getChat = (chatId) => (Object.hasOwn(chats, chatId) ? chats[chatId] : null);
+// ---------- Bottan muaf numaralar ----------
+// Listedeki numaralarin mesajlari bota hic girmez; eski kayitlari da panelden, yapay zekadan ve
+// otomatik mesajlardan gizlenir (silinmez: numara listeden cikarilirsa geri gelir).
+const tail10 = (value) => String(value ?? "").replace(/\D/g, "").slice(-10);
+
+/** "905331234567 Annem" satirlarini (virgul/noktali virgul de ayirir) [{ number, name }] listesine cevirir. */
+export function parseExemptList(text) {
+  const seen = new Set();
+  const out = [];
+  const add = (number, name = "") => {
+    if (number.length < 7 || seen.has(tail10(number))) return;
+    seen.add(tail10(number));
+    out.push({ number, name });
+  };
+  for (const entry of String(text || "").split(/[\n,;]+/)) {
+    const tokens = entry.split(/\s+/).filter(Boolean);
+    const numeric = tokens.filter((t) => /^[+\d().-]+$/.test(t) && /\d/.test(t)).map((t) => t.replace(/\D/g, ""));
+    const name = tokens.filter((t) => !/^[+\d().-]+$/.test(t)).join(" ").slice(0, 40);
+    const whole = numeric.filter((n) => n.length >= 10); // tek parca yazilmis numaralar
+    const pieces = numeric.filter((n) => n.length < 10).join(""); // "0533 123 45 67" gibi bosluklu yazim
+    const single = whole.length + (pieces.length >= 7 ? 1 : 0) === 1;
+    for (const n of whole) add(n, single ? name : "");
+    add(pieces, single ? name : "");
+  }
+  return out;
+}
+
+export const formatExemptList = (list) => list.map((p) => (p.name ? `${p.number} ${p.name}` : p.number)).join("\n");
+
+let exemptCache = { key: null, tails: new Set() };
+function exemptTails() {
+  const key = `${settings.ignoreNumbers || ""}|${settings.ownerNumber || ""}`;
+  if (exemptCache.key !== key) {
+    const tails = new Set(parseExemptList(settings.ignoreNumbers).map((p) => tail10(p.number)));
+    tails.delete(tail10(settings.ownerNumber)); // bildirimlerin gittigi numara muaf tutulamaz
+    exemptCache = { key, tails };
+  }
+  return exemptCache.tails;
+}
+
+export const hasExempt = () => exemptTails().size > 0;
+
+export function isExemptNumber(phone) {
+  const tail = tail10(phone);
+  return tail.length >= 7 && exemptTails().has(tail);
+}
+
+/** Sohbet kimligi (numara@s.whatsapp.net), verilen telefon ya da sohbetin kayitli telefonu muaf mi? */
+export function isExemptChat(chatId, phone = "") {
+  if (!exemptTails().size) return false;
+  const id = String(chatId || "");
+  const own = id.endsWith("@s.whatsapp.net") ? id.split("@")[0].split(":")[0] : "";
+  return isExemptNumber(own) || isExemptNumber(phone) || (Object.hasOwn(chats, id) && isExemptNumber(chats[id].phone));
+}
+
+export const getChats = () =>
+  exemptTails().size ? Object.fromEntries(Object.entries(chats).filter(([id]) => !isExemptChat(id))) : chats;
+export const getChat = (chatId) => (Object.hasOwn(chats, chatId) && !isExemptChat(chatId) ? chats[chatId] : null);
 
 export function touchChat(chatId, patch) {
+  if (isExemptChat(chatId, patch?.phone)) return { phone: "", name: "", botOff: false, ...patch }; // muaf: kayit tutulmaz
   chats[chatId] = { phone: "", name: "", botOff: false, ...chats[chatId], ...patch };
   saveSoon("chats.json", () => chats);
   return chats[chatId];

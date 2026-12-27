@@ -149,6 +149,8 @@
   .chathead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
   .chathead .who { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
   .chathead .row-sw { min-height: 0; padding: 0; font-size: 14px; }
+  .chathead #chatExempt { padding: 6px 12px; font-size: 13px; }
+  body.staff #chatExempt { display: none; }
   .cardbox { border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: var(--fill); font-size: 14px; }
   .cardbox input { background: var(--surface); }
   .chat { display: flex; flex-direction: column; gap: 6px; min-height: 260px; max-height: 480px; overflow: auto; padding: 4px 2px 12px; }
@@ -328,6 +330,7 @@
           <button class="back" id="chatBack" type="button">Sohbetler</button>
           <div class="who"><b id="chatName"></b><span class="meta" id="chatPhone"></span></div>
           <label class="row-sw">Bot açık <input type="checkbox" class="sw" id="chatBotOn"></label>
+          <button type="button" class="btn ghost" id="chatExempt">Bottan muaf tut</button>
         </div>
         <div class="cardbox">
           <div id="chatOrders" class="meta"></div>
@@ -510,7 +513,7 @@
           </div>
         </details>
         <details class="sect">
-          <summary><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-people"/></svg></span><span class="t">Kimlere cevap verilsin?<small>İzinli kişiler, cevap verilmeyecekler</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-people"/></svg></span><span class="t">Kimlere cevap verilsin?<small>İzinli kişiler, bottan muaf numaralar</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <label class="row-sw"><span class="t">Bu numarayı özel yazışmalarım için de kullanıyorum<small>Arkadaşça yazana arkadaşça cevap verir ve mesajın başına "Bot yazıyor" ekler; iş için yazanlara iş kuralları geçerli</small></span><input type="checkbox" class="sw" id="personalMode"></label>
             <label class="field">Bot senden nasıl söz etsin?
@@ -527,9 +530,9 @@
               <span class="note">Her satıra bir numara (ülke koduyla), istersen yanına adını yaz. WhatsApp'tan: "bot 905331234567 numarasına izin ver".</span>
               <textarea id="allowNumbers" style="min-height:90px" placeholder="905331234567 Ahmet&#10;905421234567 Ayşe"></textarea>
             </label>
-            <label class="field">Cevap verilmeyecek numaralar
-              <span class="note">Aile, arkadaş gibi; virgül veya satırla ayır.</span>
-              <textarea id="ignoreNumbers" style="min-height:64px" placeholder="905xxxxxxxxx, 905yyyyyyyyy"></textarea>
+            <label class="field">Bottan muaf numaralar
+              <span class="note">Bot bu numaraların mesajlarını hiç almaz, kaydetmez ve onlara hiçbir şey yazmaz; mesajlar yalnızca WhatsApp'ında görünür. Her satıra bir numara, istersen yanına adını yaz. WhatsApp'tan: "bot 905331234567 numarasını muaf tut".</span>
+              <textarea id="ignoreNumbers" style="min-height:90px" placeholder="905331234567 Annem&#10;905421234567 Kardeşim"></textarea>
             </label>
             <label class="field">Ben sohbete yazınca bot kaç dakika beklesin?
               <span class="note">0 = hiç bekleme.</span>
@@ -1147,6 +1150,18 @@ $("learnAdd").addEventListener("click", async () => {
 });
 
 $("chatBack").addEventListener("click", () => { openChat = null; chatListSignature = ""; loadChats(); });
+$("chatExempt").addEventListener("click", async () => {
+  if (!openChat) return;
+  if (!confirm("Bu numara bottan muaf tutulsun mu?\n\nBot mesajlarını artık hiç almaz, kaydetmez ve ona hiçbir şey yazmaz. Sohbet bu listeden kalkar; mesajlar yalnızca WhatsApp'ında görünür.\n\nGeri almak için: Ayarlar › Kimlere cevap verilsin? › Bottan muaf numaralar.")) return;
+  const r = await api(`/api/chats/${encodeURIComponent(openChat.id)}/exempt`, {});
+  if (r.error) return toast(r.error);
+  openChat = null;
+  chatListSignature = "";
+  if (typeof r.ignoreNumbers === "string") $("ignoreNumbers").value = r.ignoreNumbers; // ayar formu eski listeyi geri yazmasin
+  toast("Numara bottan muaf tutuldu");
+  await loadChats();
+});
+
 $("chatBotOn").addEventListener("change", async (e) => {
   if (!openChat) return;
   await api(`/api/chats/${encodeURIComponent(openChat.id)}/bot`, { on: e.target.checked });

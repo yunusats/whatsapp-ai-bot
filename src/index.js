@@ -48,7 +48,7 @@ import { VOICES, hasFfmpeg } from "./voice.js";
 import { listGeminiModels } from "./gemini.js";
 import { testNvidia, NVIDIA_MODEL_RE } from "./nvidia.js";
 import { parseWhen, botLabel } from "./extras.js";
-import { flushSaves } from "./store.js";
+import { flushSaves, parseExemptList, formatExemptList } from "./store.js";
 
 const TIMEZONES = ["Europe/Istanbul", "Asia/Nicosia", "Europe/Berlin", "Europe/London", "Europe/Amsterdam", "Asia/Baku", "Asia/Dubai"];
 import { ordersToCsv, isWithinHours, VOICE_PROVIDERS, parseAllowList, formatAllowList } from "./extras.js";
@@ -179,7 +179,8 @@ app.post("/api/settings", (req, res) => {
   for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch", "personalMode"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
-  for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "ignoreNumbers", "paymentInfo"]) {
+  if (typeof body.ignoreNumbers === "string") patch.ignoreNumbers = formatExemptList(parseExemptList(body.ignoreNumbers.slice(0, 20000)).slice(0, 500));
+  for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
   if (typeof body.ownerName === "string") patch.ownerName = body.ownerName.replace(/[\n\r"*_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -400,6 +401,21 @@ app.post("/api/chats/:id/bot", (req, res) => {
   const chat = setChatBot(req.params.id, req.body?.on === true);
   if (!chat) return res.status(404).json({ error: "Sohbet bulunamadı" });
   res.json(chat);
+});
+
+/** Sohbeti tek dokunusla bottan muaf tutar: numara listeye eklenir, sohbet panelden kalkar. */
+app.post("/api/chats/:id/exempt", (req, res) => {
+  if (!isOwner(req)) return res.status(403).json({ error: "Bu işlem için yetkin yok" });
+  const chat = getChat(req.params.id);
+  if (!chat) return res.status(404).json({ error: "Sohbet bulunamadı" });
+  const id = req.params.id;
+  const number = String(chat.phone || (id.endsWith("@s.whatsapp.net") ? id.split("@")[0].split(":")[0] : "")).replace(/\D/g, "");
+  if (id.endsWith("@g.us") || number.length < 7) return res.status(400).json({ error: "Bu sohbetin telefon numarası bilinmiyor; numarayı Ayarlar'dan elle ekle" });
+  const list = parseExemptList(getSettings().ignoreNumbers);
+  list.push({ number, name: String(chat.name || "").replace(/[\n,;\d]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) });
+  saveSettings({ ignoreNumbers: formatExemptList(parseExemptList(formatExemptList(list))) });
+  log(`Numara bottan muaf tutuldu: …${number.slice(-4)}`);
+  res.json({ ok: true, exempt: getChat(id) === null, ignoreNumbers: getSettings().ignoreNumbers });
 });
 
 app.post("/api/chats/:id/send", async (req, res) => {
