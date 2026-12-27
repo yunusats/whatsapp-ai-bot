@@ -132,6 +132,29 @@ export const DEFAULT_SETTINGS = {
   feedback: { enabled: false, days: 3, reviewLink: "" }, // teslimden sonra memnuniyet sorusu
   promo: { dailyMax: 30 }, // kampanya: gunde en fazla kac kisiye
   backup: { enabled: true, keep: 7 }, // gecelik yedek, kac gun saklanacagi
+  // Ofis (sekreter) isleri
+  office: {
+    receipts: true, // dekont gelince tutari siparisle karsilastirip sahibine sorar
+    payLink: "", // sahibin sanal POS / odeme sayfasi adresi ({tutar}, {no} doldurulur); bot odeme almaz
+    debtRemind: true, // vadesi gelen alacaklari sahibine hatirlatir
+    quotes: true, // musteri teklif isteyebilir
+    quoteAuto: false, // kapaliyken teklif sahibinin onayindan sonra gider
+    quoteDays: 7,
+    quoteNote: "Fiyatlara KDV dahildir.",
+    invoice: false, // sipariste fatura bilgisi sorulur
+    teamAskHours: 24, // atanan isten bu kadar saat haber gelmezse calisana sorulur
+    weeklyCash: true, // haftalik rapora kasa ozeti eklenir
+  },
+  cargo: { carriers: "Yurtiçi Kargo\nAras Kargo\nMNG Kargo\nPTT Kargo\nSürat Kargo\nHepsiJET\nTrendyol Express\nKolay Gelsin" },
+  stockSync: { enabled: false, url: "", everyMin: 60, headerName: "", headerValue: "" }, // stok programinin verdigi adres (CSV / JSON)
+  suppliers: "", // "Ad | numara | anahtar kelimeler"
+  supply: { auto: false, threshold: 2, reorder: 5 },
+  team: "", // "Ad | numara"
+  calendar: { enabled: false, token: "" },
+  webChat: { enabled: false, key: "", title: "", greeting: "", origins: "", dailyMax: 300 },
+  instagram: { enabled: false, verifyToken: "", pageToken: "", appSecret: "" },
+  pbx: { enabled: false, token: "", reply: true },
+  hook: { enabled: false, url: "", secret: "" }, // disaridaki programa (e-fatura, muhasebe, otomasyon) olay bildirimi
   alternatives: true, // stokta yoksa benzer urun oner
   crossSell: { enabled: true, rules: "telefon, iphone, samsung, xiaomi: kılıf, ekran koruyucu, şarj aleti\nlaptop, notebook, macbook: çanta, mouse" },
   multilingual: true, // musteri hangi dilde yazarsa o dilde cevap

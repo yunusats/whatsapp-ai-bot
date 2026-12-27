@@ -39,6 +39,10 @@ import { detectLang } from "./sales.js";
 import { canTranscribe, transcribeAudio, synthesize } from "./voice.js";
 import { runAutomation } from "./automation.js";
 import { upsertContacts } from "./contacts.js";
+import { officeActions } from "./office-actions.js";
+import { receiptOwnerText, teamByPhone, supplierByPhone, handleTeamText } from "./office.js";
+import { isExternalChat, sendExternal } from "./external.js";
+import { emitHook, orderPayload } from "./hooks.js";
 import { logPriceGap, tradeInOwnerText, isStopWord, scheduleFeedback } from "./features.js";
 import {
   isWithinHours,
@@ -207,6 +211,8 @@ export async function refreshContacts() {
 }
 
 async function sendContent(jid, content) {
+  // Web sitesi sohbeti ve Instagram: yalnizca yazi gider, WhatsApp baglantisi gerekmez
+  if (isExternalChat(jid)) return sendExternal(jid, content.text ?? content.caption ?? "");
   if (!sock || state.connection !== "bagli") throw new Error("WhatsApp bağlı değil");
   if (isExempt(jid)) throw new Error("Bu numara bottan muaf; bot ona yazmaz");
   const echo = { text: String(content.text ?? ""), media: Boolean(content.audio || content.image), ts: Date.now() };
@@ -267,6 +273,27 @@ function ownerJid() {
   const s = getSettings();
   const number = digits(s.ownerNumber) || state.me?.number;
   return s.notifyOwner && number ? `${number}@s.whatsapp.net` : null;
+}
+
+/** Musteri olmayan bir numaraya (tedarikci, calisan) yazar; sohbet gecmisine girmez. Muaf numaraya gitmez. */
+export async function sendToNumber(phone, text) {
+  const number = digits(phone);
+  if (number.length < 10 || number.length > 15) return false;
+  try {
+    await sendText(`${number}@s.whatsapp.net`, text);
+    return true;
+  } catch (err) {
+    log(`Mesaj gönderilemedi (${number.slice(0, 4)}…): ${err.message}`, "error");
+    return false;
+  }
+}
+
+/** Musteriye belge (PDF) gonderir. */
+export async function sendDocument(jid, buffer, fileName, caption = "") {
+  if (!jid || isExempt(jid) || isExternalChat(jid)) return false;
+  await sendContent(jid, { document: buffer, mimetype: "application/pdf", fileName, caption: caption || undefined });
+  appendHistory(jid, "assistant", `[Belge gönderildi: ${fileName}]`, { by: "yetkili" });
+  return true;
 }
 
 export async function sendToOwner(text) {
@@ -459,6 +486,7 @@ async function runAdmin(jid, command, { spoken = false } = {}) {
     text: command,
     spoken,
     history: adminTurns.map(({ role, content }) => ({ role, content })),
+    office,
     onOrderUpdate: (order, kind) => notifyCustomer(order, kind),
     onSendToCustomer: (target, text) => sendToCustomer(target, text),
     onSleep: (on) => setSleep(on),
@@ -605,10 +633,12 @@ async function runChat(jid) {
         customerPhone: c.meta.phone,
         customerName: c.meta.name,
         awayNote,
+        office,
         onOrder: async (order) => {
           log(`Yeni ${order.type} #${order.no} — ${order.customerName}`);
           touchChat(jid, { interestTs: 0 }); // siparis verdi: takip mesaji gerekmez
           await sendToOwner(formatOrder(order));
+          emitHook("order.created", orderPayload(order)).catch(() => {});
         },
         onInterest: () => touchChat(jid, { interestTs: Date.now() }),
         onLookup: () => {
@@ -639,9 +669,9 @@ async function runChat(jid) {
           log(`Memnuniyet cevabı (${label()}): ${happy ? "memnun" : "memnun değil"}`);
           if (!happy) await sendToOwner(`⚠️ *Memnun kalmayan müşteri*\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${ref ? `\n${ref}` : ""}${comment ? `\n"${comment}"` : ""}\nKendisine dönüş yapmanı bekliyor.`);
         },
-        onPayment: async ({ order, info }) => {
+        onPayment: async ({ order, info, receipt: record }) => {
           log(`Ödeme bildirimi (${label()})${order ? ` #${order.no}` : ""}`);
-          const text = `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
+          const text = record ? receiptOwnerText(record) : `💸 *Ödeme bildirimi*${order ? ` — ${order.type} #${order.no}` : ""}\n📞 ${label()}${c.meta.name ? ` (${c.meta.name})` : ""}${info ? `\n${info}` : ""}\nKontrol edip panelden "Ödeme alındı" olarak işaretle.`;
           const receipt = getHistory(jid).filter((m) => m.role === "user" && m.image).at(-1);
           const owner = ownerJid();
           let sent = false;
@@ -789,6 +819,23 @@ async function handleIncoming(msg) {
   }
 
   const phone = phoneOf(jid) || phoneOf(msg.key.remoteJidAlt) || phoneOf(msg.key.participantAlt);
+  // Calisan ve tedarikci musteri degildir: calisanin yazdigi is durumu islenir, tedarikcinin yazdigi sahibine iletilir
+  if (phone && !group && phone !== digits(settings.ownerNumber)) {
+    const member = teamByPhone(phone);
+    if (member) {
+      sock?.readMessages([msg.key]).catch(() => {});
+      const reply = await handleTeamText(member, content.audioMessage ? "" : plainText, { send: sendToCustomer, notifyOwner: sendToOwner });
+      await sendText(jid, reply).catch((err) => log(`Çalışana cevap gönderilemedi: ${err.message}`, "error"));
+      log(`Çalışandan mesaj: ${member.name}`);
+      return;
+    }
+    const supplier = supplierByPhone(phone);
+    if (supplier) {
+      await sendToOwner(`📦 *${supplier.name} (tedarikçi) yazdı*\n${plainText.slice(0, 1200)}`);
+      log(`Tedarikçiden mesaj: ${supplier.name}`);
+      return;
+    }
+  }
   if (phone && phone === digits(settings.ownerNumber) && !isJidGroup(jid)) {
     if (phone === state.me?.number) return; // kendine not
     // Sahibi baska bir numaradan "bot ..." yazarsa ya da sesli mesaj gonderirse yonetim komutu;
@@ -865,6 +912,41 @@ export async function sendManual(jid, text) {
   appendHistory(jid, "assistant", text, { by: "yetkili" });
   touchChat(jid, { lastTs: Date.now(), lastText: text.slice(0, 200), lastRole: "assistant" });
   pauseForHuman(jid);
+}
+
+// Ofis isleri (dekont, teklif, tedarikci, is atama): panel, sahibin komutlari ve musteri sohbeti ayni adimlari kullanir
+export const office = officeActions({
+  sendToCustomer,
+  sendToOwner,
+  sendToNumber,
+  sendDocument,
+  notifyCustomer,
+  log,
+  botNumber: () => state.me?.number || "",
+});
+
+/**
+ * Sabit hat / santral bildirimi: cevapsiz aramada arayana WhatsApp'tan donulur; sesli mesajin yazisi varsa
+ * musteri mesaji gibi islenir ve bot cevap verir. Doner: { replied, queued }
+ */
+export async function handleLineCall({ phone, text = "" }) {
+  const number = digits(phone);
+  if (number.length < 10 || number.length > 15) throw new Error("Arayan numara anlaşılamadı");
+  if (!sock || state.connection !== "bagli") throw new Error("WhatsApp bağlı değil");
+  const jid = `${number}@s.whatsapp.net`;
+  if (await isExemptContact(jid, [jid])) return { replied: false, queued: false, exempt: true };
+  const said = String(text || "").replace(/\s+/g, " ").trim().slice(0, 1500);
+  if (!said) return { replied: await replyToCall(jid, number), queued: false };
+  if (!mayReplyToCall(jid, number)) return { replied: false, queued: false };
+  callReplied.set(jid, Date.now());
+  const c = chatOf(jid);
+  c.meta = { phone: number, name: c.meta.name || getChat(jid)?.name || "" };
+  appendHistory(jid, "user", `[Telefonla aradı ve şu mesajı bıraktı] ${said}`);
+  touchChat(jid, { phone: number, name: c.meta.name, lastTs: Date.now(), lastText: `📞 ${said.slice(0, 180)}`, lastRole: "user" });
+  await sendToOwner(`📞 *Hattan mesaj bırakıldı*\n+${number}\n"${said.slice(0, 600)}"\nBot WhatsApp'tan cevap veriyor.`);
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => runChat(jid), DEBOUNCE_MS);
+  return { replied: false, queued: true };
 }
 
 // ---------- Baglanti ----------
@@ -991,7 +1073,7 @@ export function startDailySummary() {
       await runAgenda().catch((err) => log(`Ajanda işlenemedi: ${err.message}`, "error"));
       await sendFollowUp().catch((err) => log(`Takip mesajı gönderilemedi: ${err.message}`, "error"));
       await remindOrders().catch((err) => log(`Sipariş hatırlatması gönderilemedi: ${err.message}`, "error"));
-      await runAutomation({ sendToCustomer, sendToOwner, log, isBotOff }).catch((err) => log(`Otomatik işler çalıştırılamadı: ${err.message}`, "error"));
+      await runAutomation({ sendToCustomer, sendToOwner, sendToNumber, log, isBotOff }).catch((err) => log(`Otomatik işler çalıştırılamadı: ${err.message}`, "error"));
       if (isBriefDue() && (await sendToOwner(buildMorningBrief(getAgenda())))) {
         setState({ lastBriefDate: dayKey() });
         log("Sabah ajandası gönderildi");

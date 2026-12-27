@@ -64,6 +64,24 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Müşterinin dilinde cevap**: İngilizce, Rusça, Arapça… yazan müşteriye kendi dilinde cevap verir; hazır bildirimler de çevrilir.
 - **Sadık müşteri indirimi**: alışverişi tamamlanmış müşteriye ayarlanan yüzde kadar indirim (varsayılan kapalı).
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
+- **Ofis (1.13.0)**: Ana sayfa › Ofis. Hepsi WhatsApp'tan "bot …" yazarak da yaptırılır.
+  - **Dekont kontrolü**: müşteri dekont gönderince tutar siparişle (ya da açık veresiyeyle) karşılaştırılır; onay/ret kararını sahibi verir ("bot dekont 3 onayla"). Bot ödemeyi kendi onaylamaz.
+  - **Ödeme linki**: Ayarlar › Ofis işleri'ne yazılan sanal POS / ödeme sayfası adresi müşteriye iletilir (`{tutar}`, `{no}` yer tutucuları). Bot ödeme almaz.
+  - **Veresiye**: "bot Ahmet 5.000 TL borçlu, ayın 15'i"; vade günü sahibine, izin verilirse müşteriye kibar hatırlatma (en çok üç kez).
+  - **Kargo**: firma + takip no ("Aras 1234567890"); müşteriye takip linkiyle haber gider. Takip linki için firmayı `Ad | https://…{no}` biçiminde yaz.
+  - **Fatura bilgisi**: bot siparişte bireysel/kurumsal bilgiyi sorar; Siparişler › "Fatura bilgileri" ile Excel'e aktarılır. Fatura kesmez.
+  - **Teklif / proforma**: satış fiyatlarından PDF teklif; müşteri isterse taslak olur, sahibi onaylayınca gider.
+  - **Tedarikçi siparişi**: azalan stok listesi ve sipariş taslağı; sahibi onaylamadan tedarikçiye yazılmaz. Tedarikçinin cevabı sahibine iletilir.
+  - **Çalışana iş atama**: tamir kaydı çalışana WhatsApp'tan gider; çalışan "5001 hazır 900 TL" yazınca kayıt güncellenir, müşteriye haber verilir.
+  - **Müşteri kartı** ve **kasa özeti** (haftalık rapora da eklenir).
+- **Bağlantılar (1.13.0)**: Ayarlar › Bağlantılar.
+  - **Stok programı**: CSV ya da JSON veren bir adresten (stok programı, Google Sheets) liste kendiliğinden yenilenir; alış fiyatı sütunu alınmaz, adetler yalnızca sahibine gösterilir.
+  - **Takvim**: randevu, hatırlatma ve alacak vadeleri için abone olunabilir takvim adresi (iCal).
+  - **Web sitesi sohbet kutusu**: siteye tek satır kod; ziyaretçiye aynı bot cevap verir ("otomatik asistan" olarak tanıtılır).
+  - **Instagram mesajları**: Meta'nın mesajlaşma webhook'u; Meta'da uygulama ve izin gerekir.
+  - **Sabit hat / santral**: santral "cevapsız arama" bildirimini gönderirse bot arayana WhatsApp'tan döner.
+  - **Başka programa bildirim**: sipariş, ödeme, kargo, fatura bilgisi olayları e-fatura/muhasebe programına imzalı webhook ile bildirilir.
+  - Takvim, sohbet kutusu, Instagram ve santral adresleri dışarıdan yalnızca sunucu kurulumunda açılır.
 
 ## Claude kimlik bilgisi
 

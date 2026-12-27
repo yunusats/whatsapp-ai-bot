@@ -83,9 +83,13 @@ export function addRepair(input) {
   return saved;
 }
 
-export function updateRepair(no, patch) {
+export function updateRepair(no, patch, { touch = true } = {}) {
   const repair = repairs.find((r) => r.no === Number(no));
   if (!repair) return null;
+  // Is atama: kime verildigi ve en son ne zaman soruldugu
+  if (patch.assignee !== undefined) repair.assignee = clean(patch.assignee, 60);
+  if (patch.assignedAt !== undefined) repair.assignedAt = Number(patch.assignedAt) || 0;
+  if (patch.askedAt !== undefined) repair.askedAt = Number(patch.askedAt) || 0;
   if (patch.status !== undefined) {
     if (!Object.hasOwn(REPAIR_STATUS, patch.status)) throw new Error("Geçersiz durum");
     repair.status = patch.status;
@@ -93,7 +97,7 @@ export function updateRepair(no, patch) {
   if (patch.price !== undefined) repair.price = clean(patch.price, 40);
   if (patch.note !== undefined) repair.note = clean(patch.note, 300);
   if (patch.problem !== undefined) repair.problem = clean(patch.problem, 300);
-  repair.updatedAt = Date.now();
+  if (touch) repair.updatedAt = Date.now();
   saveData("repairs.json", repairs);
   return repair;
 }

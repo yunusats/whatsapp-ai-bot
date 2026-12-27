@@ -1,5 +1,6 @@
 // Ek ozellikler: calisma saatleri, sesli mesaji yaziya cevirme, gunluk ozet, Excel (CSV) aktarimi.
 import { getSettings, getOrders, getState, getChats, getAgenda, dayKey } from "./store.js";
+import { cargoText } from "./office.js";
 
 // ---------- Calisma saatleri ----------
 const toMinutes = (time) => {
@@ -116,7 +117,9 @@ export function statusMessage(order, kind) {
     case "iptal":
       return `${title} iptal edildi. Bir sorunuz varsa buradan yazabilirsiniz.`;
     case "kargo":
-      return order.tracking ? `🚚 ${title} için kargo/teslimat bilgisi: ${order.tracking}` : null;
+      // Kargo firmasi biliniyorsa firma, takip numarasi ve (varsa) takip linki birlikte gider
+      if (!order.tracking) return null;
+      return order.carrier ? `🚚 ${title} kargoya verildi: ${cargoText(order)}` : `🚚 ${title} için kargo/teslimat bilgisi: ${order.tracking}`;
     case "odeme":
       return `💳 ${title} için ödemeniz alındı. Teşekkür ederiz!`;
     default:

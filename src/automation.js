@@ -17,6 +17,21 @@ import {
   getCampaign,
 } from "./features.js";
 import { buildTopAsked, formatTopAsked } from "./sales.js";
+import {
+  debtsDueForOwner,
+  markOwnerReminded,
+  debtOwnerText,
+  debtsDueForCustomer,
+  markCustomerReminded,
+  debtCustomerText,
+  teamJobsToAsk,
+  markTeamAsked,
+  teamAskMessage,
+  autoSupplyDrafts,
+  supplyOwnerText,
+  buildWeeklyCash,
+  formatWeeklyCash,
+} from "./office.js";
 
 const STOCK_GAP_MS = Number(process.env.STOCK_CHECK_MS) || 30 * 60 * 1000; // ortam degiskeni yalnizca denemeler icin
 let lastStockCheck = 0;
@@ -87,7 +102,7 @@ export async function checkStockAlerts({ sendToCustomer, sendToOwner, log, isBot
 
 /** Zamanlayicinin her turunda cagrilir. deps: { sendToCustomer, sendToOwner, log, isBotOff, now? } */
 export async function runAutomation(deps) {
-  const { sendToCustomer, sendToOwner, log, isBotOff } = deps;
+  const { sendToCustomer, sendToOwner, sendToNumber, log, isBotOff } = deps;
   const now = deps.now ?? Date.now();
   const date = new Date(now);
   const hour = date.getHours();
@@ -124,9 +139,48 @@ export async function runAutomation(deps) {
   await step("Kaçan satış raporu gönderilemedi", async () => {
     if (!isLostSalesDue(date)) return;
     setState({ lastLostSalesDate: dayKey(date) });
-    const text = [formatLostSales(buildLostSales(7, now)), formatTopAsked(buildTopAsked(7, now))].filter(Boolean).join("\n\n");
-    if (text && (await sendToOwner(text))) log("Haftalık kaçan satış raporu gönderildi");
+    const cash = getSettings().office.weeklyCash ? buildWeeklyCash(7, now) : null;
+    const cashText = cash && (cash.total > 0 || cash.receivable > 0 || cash.orderCount > 0) ? formatWeeklyCash(cash) : "";
+    const text = [cashText, formatLostSales(buildLostSales(7, now)), formatTopAsked(buildTopAsked(7, now))].filter(Boolean).join("\n\n");
+    if (text && (await sendToOwner(text))) log("Haftalık rapor gönderildi");
   });
+
+  // ---------- Ofis isleri ----------
+  if (daytime) {
+    await step("Alacak hatırlatması gönderilemedi", async () => {
+      if (!getSettings().office.debtRemind) return;
+      const due = debtsDueForOwner(now);
+      if (!due.length) return;
+      if (await sendToOwner(debtOwnerText(due.slice(0, 15), now))) {
+        markOwnerReminded(due, now);
+        log(`Alacak hatırlatması gönderildi: ${due.length} kayıt`);
+      }
+    });
+
+    // Musteriye hatirlatma: yalnizca sahibinin o borc icin actigi kayitlar, turda en cok bir kisi
+    await step("Borç hatırlatması gönderilemedi", async () => {
+      const debt = debtsDueForCustomer(now)[0];
+      if (!debt) return;
+      markCustomerReminded(debt.no, now); // once isaretle: gonderilemezse her dakika denenmesin
+      if (isBotOff?.(debt.chatId)) return;
+      if (await sendToCustomer(debt.chatId, debtCustomerText(debt))) log(`Borç hatırlatması gönderildi: #${debt.no}`);
+    });
+
+    await step("Çalışana iş sorulamadı", async () => {
+      if (!sendToNumber) return;
+      const ask = teamJobsToAsk(now)[0];
+      if (!ask) return;
+      markTeamAsked(ask.jobs, now);
+      if (await sendToNumber(ask.member.phone, teamAskMessage(ask.jobs))) log(`Çalışana iş soruldu: ${ask.member.name} (${ask.jobs.length} iş)`);
+    });
+
+    await step("Tedarikçi taslağı hazırlanamadı", async () => {
+      for (const draft of autoSupplyDrafts(now)) {
+        log(`Tedarikçi siparişi taslağı hazırlandı #${draft.no}: ${draft.supplier}`);
+        await sendToOwner(supplyOwnerText(draft));
+      }
+    });
+  }
 
   // Kampanya: dakikada en fazla bir kisiye, gunluk sinir icinde (toplu gonderim numaranin kapatilmasina yol acabilir)
   await step("Kampanya mesajı gönderilemedi", async () => {

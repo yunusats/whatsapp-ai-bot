@@ -157,7 +157,8 @@ export function installAuth(app, { log = () => {} } = {}) {
   });
 
   app.use((req, res, next) => {
-    if (PUBLIC_PATHS.has(req.path)) return next();
+    // Web sitesi sohbeti, Instagram/santral bildirimi ve takvim adresi kendi anahtarlariyla korunur (channels.js)
+    if (PUBLIC_PATHS.has(req.path) || /^\/(site|hook|takvim)\//.test(req.path)) return next();
     if (hasSession(req)) {
       if (req.user.role !== "personel" || !req.path.startsWith("/api/")) return next();
       const allowed = STAFF_API.some((rule) => rule.test(req.path)) && req.method !== "DELETE";

@@ -42,6 +42,7 @@ import {
   setSleep,
   isSleeping,
   notifyCustomer,
+  office,
   sendDailyReport,
   refreshContacts,
 } from "./whatsapp.js";
@@ -58,6 +59,9 @@ import { checkForUpdate, applyUpdate, getUpdateState } from "./updater.js";
 import { installAuth, authEnabled, isLocalOnly, PANEL_HOST, isOwner } from "./auth.js";
 import { installFeatureRoutes, sanitizeFeatureSettings } from "./feature-routes.js";
 import { getRepairs, isRepairOpen, getTradeIns } from "./features.js";
+import { installOfficeRoutes, sanitizeOfficeSettings, maskOfficeSettings } from "./office-routes.js";
+import { installChannels } from "./channels.js";
+import { getReceipts, debtsDueForOwner, getQuotes, getSupplies } from "./office.js";
 
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -99,6 +103,9 @@ app.use((req, res, next) => {
   );
   next();
 });
+// Disariya acik kapilar (web sitesi sohbeti, Instagram, santral, takvim): kendi anahtarlari ve sinirlari vardir,
+// panel oturumu kullanmazlar; bu yuzden giris kontrolunden ve JSON zorunlulugundan once kurulur.
+installChannels(app);
 // Degisiklik yapan istekler JSON olmali: baska bir sitenin gizlice (form/no-cors ile) istek gondermesini onler.
 app.use((req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method) || /^application\/json\b/i.test(req.headers["content-type"] || "")) return next();
@@ -139,7 +146,7 @@ function publicSettings() {
   s.voice.apiKeySet = Boolean(s.voice.apiKey);
   s.voice.apiKey = "";
   s.staff = s.staff.map(({ id, name }) => ({ id, name })); // sifre ozetleri panele gitmez
-  return s;
+  return maskOfficeSettings(s);
 }
 
 app.get("/api/status", (req, res) => {
@@ -152,6 +159,11 @@ app.get("/api/status", (req, res) => {
     role: "sahip",
     openRepairs: getRepairs().filter(isRepairOpen).length,
     pendingTrades: getTradeIns().filter((t) => t.status === "bekliyor").length,
+    officeTodo:
+      getReceipts().filter((r) => r.status === "bekliyor" && !r.test).length +
+      debtsDueForOwner().length +
+      getQuotes().filter((q) => q.status === "taslak" && !q.test).length +
+      getSupplies().filter((x) => x.status === "taslak").length,
     ...getStatus(),
     botEnabled: s.botEnabled,
     newOrders: getOrders().filter((o) => o.status === "yeni").length,
@@ -292,7 +304,7 @@ app.post("/api/settings", (req, res) => {
     if (body.ai.clearGeminiKey === true) ai.geminiKey = "";
     patch.ai = ai;
   }
-  Object.assign(patch, sanitizeFeatureSettings(body));
+  Object.assign(patch, sanitizeFeatureSettings(body), sanitizeOfficeSettings(body));
   saveSettings(patch);
   if (patch.site) clearSearchCache(); // site ya da anahtar degistiyse eski sonuclar gecersiz
   log("Ayarlar kaydedildi");
@@ -325,7 +337,7 @@ app.post("/api/orders/:no/paid", async (req, res) => {
   const before = getOrders().find((o) => o.no === Number(req.params.no));
   if (!before) return res.status(404).json({ error: "Kayıt bulunamadı" });
   const paid = req.body?.paid === true;
-  const order = updateOrder(before.no, { paid });
+  const order = updateOrder(before.no, { paid, paidAt: paid ? before.paidAt || Date.now() : 0 });
   const notified = paid && !before.paid ? await notifyCustomer(order, "odeme") : false;
   res.json({ ...order, notified });
 });
@@ -371,6 +383,7 @@ app.post("/api/test-chat", async (req, res) => {
     customerPhone: "905550000000",
     customerName: "Test Müşteri",
     isTest: true,
+    office,
     onOrder: async (order) => {
       events.push(`Kayıt oluşturuldu: #${order.no} (Siparişler sekmesinde TEST olarak görünür)`);
       log(`Test ${order.type} #${order.no}`);
@@ -556,6 +569,7 @@ app.delete("/api/agenda/:id", (req, res) => {
 });
 
 installFeatureRoutes(app);
+installOfficeRoutes(app);
 
 // ---------- Botun ogrendikleri (sahibin cevaplari; onaylananlar bota ogretilir) ----------
 app.get("/api/learned", (req, res) => res.json(getLearned()));

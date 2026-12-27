@@ -13,6 +13,10 @@ const CURRENCY = /tl|₺|try|usd|\$|eur|€|gbp|£/i;
 
 let list = loadData("pricelist.json", { text: "", items: [], updatedAt: 0 });
 if (!Array.isArray(list.items)) list = { text: "", items: [], updatedAt: 0 };
+// Stok adetleri ayri dosyada durur: yalnizca sahibine (azalan stok, tedarikci siparisi) gosterilir, musteriye verilen urun kaydina hic girmez
+let stockQty = loadData("stockqty.json", {});
+if (!stockQty || typeof stockQty !== "object" || Array.isArray(stockQty)) stockQty = {};
+export const getStockQty = () => stockQty;
 
 /** Satiri sutunlara ayirir; ayirici yoksa "ad - fiyat" ya da sonda fiyat olan satiri tanir. */
 function splitLine(line) {
@@ -69,6 +73,7 @@ const stockOf = (value) => !(OUT_OF_STOCK.test(value) || (/^-?[\d.,]+$/.test(val
 /** Metni urunlere cevirir. Doner: { items, skipped, mapped, dropped } */
 export function parsePriceList(text) {
   const items = [];
+  const qty = {};
   const seen = new Set();
   let skipped = 0;
   let map = null;
@@ -96,6 +101,10 @@ export function parsePriceList(text) {
       // Basliga gore: yalnizca ad, satis fiyati, stok, link ve not sutunlari alinir
       const stock = map.stock >= 0 ? clean(cols[map.stock], 40) : "";
       if (stock) item.stokta = stockOf(stock);
+      if (/^-?[\d.,]+$/.test(stock)) {
+        const n = Number(stock.replace(/\./g, "").replace(",", "."));
+        if (Number.isFinite(n)) qty[name] = Math.max(0, Math.round(n));
+      }
       const link = map.link >= 0 ? clean(cols[map.link], 300) : "";
       if (/^https?:\/\//i.test(link)) item.link = link;
       const note = map.notes.map((i) => clean(cols[i], 200)).filter(Boolean).join("; ").slice(0, 200);
@@ -121,7 +130,7 @@ export function parsePriceList(text) {
     }
     items.push(item);
   }
-  return { items, skipped, mapped: Boolean(map), dropped: map ? map.dropped : [] };
+  return { items, skipped, mapped: Boolean(map), dropped: map ? map.dropped : [], qty };
 }
 
 const toLine = (i) => [i.ad, i.fiyat, i.stokta === false ? "yok" : "", i.not || "", i.link || ""].join(" ; ").replace(/( ; )+$/, "");
@@ -129,7 +138,9 @@ const toLine = (i) => [i.ad, i.fiyat, i.stokta === false ? "yok" : "", i.not || 
 export const getPriceList = () => list;
 
 export function savePriceList(text) {
-  const { items, skipped, mapped, dropped } = parsePriceList(text);
+  const { items, skipped, mapped, dropped, qty } = parsePriceList(text);
+  stockQty = Object.fromEntries(items.filter((i) => Object.hasOwn(qty, i.ad)).map((i) => [i.ad, qty[i.ad]]));
+  saveData("stockqty.json", stockQty);
   // Baslikli liste (stok programi / Excel) duzenli bicimde saklanir: alis fiyati gibi alinmayan sutunlar diske de yazilmaz
   list = { text: mapped ? items.map(toLine).join("\n") : String(text || "").slice(0, MAX_TEXT), items, updatedAt: Date.now() };
   saveData("pricelist.json", list);
