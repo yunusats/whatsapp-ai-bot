@@ -54,7 +54,11 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Çalışan hesapları**: çalışan kendi şifresiyle girer; yalnızca sohbetleri, siparişleri ve servis kayıtlarını görür.
 - **Muadil önerisi**: sorulan ürün stokta yoksa stokta olan benzerlerini fiyatıyla önerir.
 - **Yanında satış**: telefon soran müşteriye kılıf, ekran koruyucu gibi ürünleri önerir (kurallar ayarlardan yazılır).
-- **Fiyat listesi**: sitede olmayan ürünler panele yazılır ya da Excel'den yapıştırılır; bot bu listeden de cevap verir. Sahibi WhatsApp'tan "fiyat listesine ekle…" diyerek de günceller.
+- **Stok ve fiyat listesi**: sitede olmayan ürünler panele yazılır ya da Excel'den yapıştırılır; bot bu listeden de cevap verir. Sahibi WhatsApp'tan "fiyat listesine ekle…" diyerek de günceller.
+- **Yalnızca satış fiyatı**: stok programından ya da Excel'den başlık satırıyla yapıştırılan listede alış/maliyet/toptan sütunu hiç alınmaz ve kaydedilmez; bot müşteriye yalnızca satış fiyatını ve stokta var/yok bilgisini söyler.
+- **"Hemen bakıyorum"**: müşteri ürün sorduğunda bot önce "Hemen bakıyorum, kontrol ediyorum." yazar, sonra stoğu ve fiyatı kontrol edip cevaplar (Ayarlar › İşletme'den kapatılır).
+- **Arayana cevap**: WhatsApp botun aramayı açıp konuşmasına izin vermez; bot açılmayan aramada (ya da istenirse aramayı reddedip) arayana sesli ve yazılı mesajla döner, sahibine haber verir. Ayarlar › Sesli asistan › Arayanlar (varsayılan kapalı).
+- **Bottan muaf numaralar**: listedeki numaraların mesajları bota hiç girmez, kaydedilmez, okundu işaretlenmez; bot onlara hiçbir mesaj göndermez. Sohbet ekranındaki "Bottan muaf tut" düğmesiyle ya da "bot 905… numarasını muaf tut" komutuyla eklenir.
 - **En çok sorulanlar**: hangi ürünü kaç müşterinin sorduğu, kaçının aldığı; haftalık raporda ve panelde.
 - **Müşterinin dilinde cevap**: İngilizce, Rusça, Arapça… yazan müşteriye kendi dilinde cevap verir; hazır bildirimler de çevrilir.
 - **Sadık müşteri indirimi**: alışverişi tamamlanmış müşteriye ayarlanan yüzde kadar indirim (varsayılan kapalı).

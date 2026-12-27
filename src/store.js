@@ -86,6 +86,10 @@ export const DEFAULT_SETTINGS = {
   orderReminder: { enabled: true, hours: 3 }, // onaylanmayan siparisi sahibine hatirlat
   // Sesli asistan: sahibin sesli mesaji komut sayilir; reply: kapali | sahip | herkes (sesli mesaja sesli cevap)
   voiceAssistant: { enabled: true, reply: "sahip", voice: "Charon" },
+  callReply: "kapali", // arayana cevap: kapali | cevapsiz (acilmayan aramaya yaz) | hemen (aramayi reddet ve yaz)
+  callVoice: true, // arayana yazinin yaninda sesli mesaj da gonder
+  callReplyText: "", // arayana gidecek mesaj (bos: hazir metin)
+  lookupNotice: true, // urun sorulunca once "Hemen bakiyorum, kontrol ediyorum" yaz
   competitors: "", // rakip siteler (satir basina bir adres)
   priceWatch: true, // musteri urun/fiyat sordugunda rakip fiyatlarini sahibine gonder
   location: "", // isletmenin konumu (sehir/ilce): yakindaki magazalarin fiyat aramasi icin

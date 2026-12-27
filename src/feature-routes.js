@@ -200,9 +200,9 @@ export function installFeatureRoutes(app) {
   app.get("/api/pricelist", ownerOnly, (req, res) => res.json(priceListView()));
   app.post("/api/pricelist", ownerOnly, (req, res) => {
     if (typeof req.body?.text !== "string") return res.status(400).json({ error: "Liste metni gerekli" });
-    const { skipped } = savePriceList(req.body.text);
-    log(`Fiyat listesi kaydedildi: ${getPriceList().items.length} ürün`);
-    res.json(priceListView({ skipped }));
+    const { skipped, mapped, dropped } = savePriceList(req.body.text);
+    log(`Stok ve fiyat listesi kaydedildi: ${getPriceList().items.length} ürün`);
+    res.json(priceListView({ skipped, mapped, dropped }));
   });
   app.get("/api/pricelist/search", ownerOnly, (req, res) => res.json(searchPriceList(String(req.query.q || "").slice(0, 120), 10)));
 

@@ -31,18 +31,60 @@ function splitLine(line) {
   return [line];
 }
 
-/** Metni urunlere cevirir. Doner: { items, skipped } */
+// Stok programindan / Excel'den gelen basliklar. Sira onemli: "Alış Fiyatı" maliyet, "Stok Kodu" kod, "Stok Adı" ad sayilir.
+const COLUMN_KINDS = [
+  ["cost", /al[ıi][sş]|maliyet|geli[sş]|toptan|bayi|cost|purchase/],
+  ["code", /kod|barkod|sku|s[ıi]ra|\bno\b|\bid\b/],
+  ["name", /ürün|urun|\bad\b|\bad[ıi]\b|isim|model|tan[ıi]m|malzeme|cins|name|title/],
+  ["price", /sat[ıi][sş]|perakende|fiyat|tutar|ücret|ucret|price/],
+  ["stock", /stok|adet|miktar|mevcut|kalan|bakiye|qty|quantity/],
+  ["link", /link|url|adres/],
+  ["note", /\bnot\b|a[cç][ıi]klama|renk|garanti|[oö]zellik/],
+];
+const columnKind = (cell) => COLUMN_KINDS.find(([, re]) => re.test(lower(cell)))?.[0] || "";
+
+/** Ilk satir baslik mi? Baslikta ad ve satis fiyati sutunu varsa sutunlar basliga gore okunur; alis/maliyet sutunu hic alinmaz. */
+function headerMap(cols) {
+  if (cols.length < 2 || cols.some((c) => /\d/.test(c))) return null;
+  const kinds = cols.map(columnKind);
+  const name = kinds.indexOf("name");
+  const price = kinds.indexOf("price");
+  const special = kinds.includes("cost") || kinds.includes("code");
+  if (name < 0 || (price < 0 && !special)) return null;
+  // Yalin "Ürün ; Fiyat ; Stok/Not" basligi eski sirayla okunur (ucuncu sutun serbest: stok, not ya da link)
+  if (!special && name === 0 && price === 1) return null;
+  return {
+    name,
+    price,
+    stock: kinds.indexOf("stock"),
+    link: kinds.indexOf("link"),
+    notes: kinds.map((k, i) => (k === "note" ? i : -1)).filter((i) => i >= 0),
+    dropped: cols.filter((c, i) => kinds[i] === "cost").map((c) => clean(c, 40)),
+  };
+}
+
+/** Stok hucresi: "yok", "0", "0,00" stokta degil; bos ya da baska deger stokta sayilir. */
+const stockOf = (value) => !(OUT_OF_STOCK.test(value) || (/^-?[\d.,]+$/.test(value) && !(Number(value.replace(/\./g, "").replace(",", ".")) > 0)));
+
+/** Metni urunlere cevirir. Doner: { items, skipped, mapped, dropped } */
 export function parsePriceList(text) {
   const items = [];
   const seen = new Set();
   let skipped = 0;
+  let map = null;
+  let first = true;
   const lines = String(text || "").slice(0, MAX_TEXT).split(/\r?\n/);
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
     if (!line) continue;
     const cols = splitLine(line);
-    const name = clean(cols[0], 150);
-    let price = clean(cols[1], 40);
+    if (first) {
+      first = false;
+      map = headerMap(cols);
+      if (map) continue;
+    }
+    const name = clean(cols[map ? map.name : 0], 150);
+    let price = clean(map && map.price < 0 ? "" : cols[map ? map.price : 1], 40); // satis fiyati sutunu yoksa alis fiyati fiyat sayilmaz
     if (index === 0 && !/\d/.test(price) && /ürün|urun|ad|fiyat|isim/i.test(line)) continue; // baslik satiri
     if (name.length < 2 || !/\d/.test(price)) {
       skipped++;
@@ -50,7 +92,16 @@ export function parsePriceList(text) {
     }
     if (!CURRENCY.test(price)) price += " TL";
     const item = { ad: name, fiyat: price, stokta: true };
-    for (const col of cols.slice(2)) {
+    if (map) {
+      // Basliga gore: yalnizca ad, satis fiyati, stok, link ve not sutunlari alinir
+      const stock = map.stock >= 0 ? clean(cols[map.stock], 40) : "";
+      if (stock) item.stokta = stockOf(stock);
+      const link = map.link >= 0 ? clean(cols[map.link], 300) : "";
+      if (/^https?:\/\//i.test(link)) item.link = link;
+      const note = map.notes.map((i) => clean(cols[i], 200)).filter(Boolean).join("; ").slice(0, 200);
+      if (note) item.not = note;
+    }
+    for (const col of map ? [] : cols.slice(2)) {
       const value = clean(col, 200);
       if (!value) continue;
       if (/^https?:\/\//i.test(value)) item.link = value.slice(0, 300);
@@ -70,7 +121,7 @@ export function parsePriceList(text) {
     }
     items.push(item);
   }
-  return { items, skipped };
+  return { items, skipped, mapped: Boolean(map), dropped: map ? map.dropped : [] };
 }
 
 const toLine = (i) => [i.ad, i.fiyat, i.stokta === false ? "yok" : "", i.not || "", i.link || ""].join(" ; ").replace(/( ; )+$/, "");
@@ -78,10 +129,11 @@ const toLine = (i) => [i.ad, i.fiyat, i.stokta === false ? "yok" : "", i.not || 
 export const getPriceList = () => list;
 
 export function savePriceList(text) {
-  const { items, skipped } = parsePriceList(text);
-  list = { text: String(text || "").slice(0, MAX_TEXT), items, updatedAt: Date.now() };
+  const { items, skipped, mapped, dropped } = parsePriceList(text);
+  // Baslikli liste (stok programi / Excel) duzenli bicimde saklanir: alis fiyati gibi alinmayan sutunlar diske de yazilmaz
+  list = { text: mapped ? items.map(toLine).join("\n") : String(text || "").slice(0, MAX_TEXT), items, updatedAt: Date.now() };
   saveData("pricelist.json", list);
-  return { count: items.length, skipped };
+  return { count: items.length, skipped, mapped, dropped };
 }
 
 function saveItems(items) {

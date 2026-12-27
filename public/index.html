@@ -310,7 +310,7 @@
         <button class="linkrow" type="button" id="summaryNow"><span class="tile" style="--c:#ff9500"><svg class="icon"><use href="#i-spark"/></svg></span><span class="t">Sunumu şimdi gönder<small id="summaryNote" role="status">İşlerin durumunu WhatsApp'tan hemen anlatır</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="servis"><span class="tile" style="--c:#5856d6"><svg class="icon"><use href="#i-card"/></svg></span><span class="t">Servis ve garanti<small id="servisNote">Tamirdeki cihazlar, garanti kayıtları</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="satis"><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-bag"/></svg></span><span class="t">Satış araçları<small id="satisNote">Takas, kampanya, kaçan satışlar</small></span><span class="chev"></span></button>
-        <button class="linkrow" type="button" data-tab="liste"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Fiyat listesi<small>Sitede olmayan ürünlerin fiyatları</small></span><span class="chev"></span></button>
+        <button class="linkrow" type="button" data-tab="liste"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-book"/></svg></span><span class="t">Stok ve fiyat listesi<small>Botun bakacağı stok; yalnızca satış fiyatı</small></span><span class="chev"></span></button>
         <button class="linkrow" type="button" data-tab="test"><span class="tile" style="--c:#34c759"><svg class="icon"><use href="#i-play"/></svg></span><span class="t">Botu dene<small>Müşteri gibi yazıp cevabını gör</small></span><span class="chev"></span></button>
       </div>
 
@@ -383,6 +383,7 @@
               <textarea id="extraInstructions" style="min-height:76px"></textarea>
             </label>
             <label class="row-sw"><span class="t">Uzun cevabı birkaç mesaja böl<small>Kapalıyken cevap tek mesajda gider</small></span><input type="checkbox" class="sw" id="humanTyping"></label>
+            <label class="row-sw"><span class="t">Ürün sorulunca önce "Hemen bakıyorum" yaz<small>Bot stoğu ve fiyatı kontrol ederken müşteri beklediğini bilir</small></span><input type="checkbox" class="sw" id="lookupNotice"></label>
             <label class="row-sw"><span class="t">Müşterinin dilinde cevap ver<small>İngilizce, Rusça, Arapça… Hazır bildirimler de çevrilir</small></span><input type="checkbox" class="sw" id="multiLang"></label>
             <p class="subhead">Çalışma saatleri</p>
             <label class="row-sw"><span class="t">Çalışma saatlerini kullan</span><input type="checkbox" class="sw" id="hoursEnabled"></label>
@@ -480,7 +481,7 @@
           </div>
         </details>
         <details class="sect">
-          <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-mic"/></svg></span><span class="t">Sesli asistan<small>Sesli mesajla yönet, sesli cevap al</small></span><span class="chev"></span></summary>
+          <summary><span class="tile" style="--c:#ff2d55"><svg class="icon"><use href="#i-mic"/></svg></span><span class="t">Sesli asistan<small>Sesli mesajlar, arayanlara cevap</small></span><span class="chev"></span></summary>
           <div class="sect-body">
             <p class="hint">Kendi numarana ("Kendine mesaj") sesli mesaj gönder: "Bugün işler nasıl?", "Ahmet'i aramamı hatırlat", "Rakipte iPhone 16 kaç para?"</p>
             <label class="row-sw"><span class="t">Sesli mesajları dinle<small>Benim komutlarım ve müşterilerin sesli mesajları</small></span><input type="checkbox" class="sw" id="vaEnabled"></label>
@@ -495,6 +496,22 @@
               <label class="field">Asistanın sesi <select id="vaVoice"></select></label>
             </div>
             <p class="meta" id="vaStatus" role="status" style="margin:12px 0 0"></p>
+            <p class="subhead">Arayanlar</p>
+            <p class="hint">WhatsApp, botun aramayı açıp konuşmasına izin vermiyor. Bot arayana sesli ve yazılı mesajla döner; kişi yazınca ya da sesli mesaj bırakınca ürünü, stoğu ve fiyatı kontrol edip cevaplar.</p>
+            <label class="field">Biri aradığında
+              <select id="callReply">
+                <option value="kapali">Bir şey yapma</option>
+                <option value="cevapsiz">Açmazsam bot mesajla dönsün</option>
+                <option value="hemen">Aramayı bot karşılasın (telefon çalmaz)</option>
+              </select>
+            </label>
+            <div id="callFields">
+              <label class="row-sw"><span class="t">Sesli mesaj da gönder<small>Aynı mesaj yazının yanında sesli olarak da gider</small></span><input type="checkbox" class="sw" id="callVoice"></label>
+              <label class="field">Arayana gidecek mesaj
+                <span class="note">Boş bırakırsan hazır metin kullanılır. Aynı kişiye 10 dakikada bir gider.</span>
+                <textarea id="callReplyText" maxlength="500" style="min-height:76px" placeholder="Merhaba. Şu an aramanızı açamıyoruz. Sormak istediğinizi buraya yazabilir ya da sesli mesaj bırakabilirsiniz; ürünü, stoğu ve fiyatı hemen kontrol edip cevaplayalım."></textarea>
+              </label>
+            </div>
             <details class="more">
               <summary>Ayrı ses servisi kullan</summary>
               <label class="row-sw"><span class="t">Sesli mesajları Groq / OpenAI ile yazıya çevir<small>Gemini anahtarın varsa gerekmez</small></span><input type="checkbox" class="sw" id="voiceEnabled"></label>
@@ -736,11 +753,12 @@
     <!-- FIYAT LISTESI -->
     <section id="tab-liste" class="hidden">
       <button class="back" type="button" data-tab="durum">Ana sayfa</button>
-      <h1>Fiyat listesi</h1>
-      <p class="sub">Sitende olmayan ürünleri buraya yaz. Müşteri sorduğunda bot bu listeden de cevap verir.</p>
+      <h1>Stok ve fiyat listesi</h1>
+      <p class="sub">Stoğunu buraya ver; müşteri sorduğunda bot bu listeye (ve sitene) bakıp stok durumunu ve satış fiyatını söyler.</p>
       <div class="card">
         <h2>Ürünler</h2>
-        <p class="hint">Her satıra bir ürün: ad ; fiyat ; stok ya da not. Excel'den kopyalayıp yapıştırabilirsin. Stokta olmayan ürünün sonuna "yok" yaz.</p>
+        <p class="hint">Her satıra bir ürün: ad ; satış fiyatı ; stok ya da not. Stokta olmayan ürünün sonuna "yok" yaz.</p>
+        <p class="hint">Stok programından ya da Excel'den yapıştırıyorsan başlık satırını da al (Ürün Adı, Alış Fiyatı, Satış Fiyatı, Miktar gibi). Bot yalnızca satış fiyatını alır; alış ve maliyet sütunu kaydedilmez, müşteriye de söylenmez.</p>
         <label class="field">Liste <textarea id="plText" style="min-height:220px" spellcheck="false" placeholder="iPhone 16 kılıf ; 350 TL&#10;Şarj aleti 20W ; 450 TL ; yok&#10;Powerbank 10000 mAh ; 899 TL ; 2 yıl garantili"></textarea></label>
         <input type="file" id="plFile" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
         <div class="send"><button class="btn" id="plSave" type="button">Kaydet</button> <button class="btn ghost" id="plPick" type="button">Dosyadan al</button></div>
@@ -1230,10 +1248,12 @@ function toggleExtraFields() {
   $("followFields").classList.toggle("hidden", !$("followEnabled").checked);
   $("voiceFields").classList.toggle("hidden", !$("voiceEnabled").checked);
   $("allowField").classList.toggle("hidden", $("replyMode").value !== "izinli");
+  $("callFields").classList.toggle("hidden", $("callReply").value === "kapali");
   $("hoursFields").classList.toggle("hidden", !$("hoursEnabled").checked);
 }
 $("voiceEnabled").addEventListener("change", toggleExtraFields);
 $("replyMode").addEventListener("change", toggleExtraFields);
+$("callReply").addEventListener("change", toggleExtraFields);
 async function loadVoiceStatus() {
   try {
     const v = await api("/api/voice-status");
@@ -1283,6 +1303,7 @@ function fillSettings(s) {
   $("nvidiaKeyNote").textContent = s.ai.nvidiaKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "";
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
   $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("humanTyping").checked = s.humanTyping;
+  $("lookupNotice").checked = s.lookupNotice; $("callReply").value = s.callReply; $("callVoice").checked = s.callVoice; $("callReplyText").value = s.callReplyText;
   $("timezone").value = s.timezone; $("briefEnabled").checked = s.morningBrief.enabled; $("briefTime").value = s.morningBrief.time;
   $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time; $("summaryPresentation").checked = s.dailySummary.presentation;
   $("remindEnabled").checked = s.orderReminder.enabled; $("remindHours").value = s.orderReminder.hours;
@@ -1335,6 +1356,7 @@ function readSettings() {
     personalMode: $("personalMode").checked, ownerName: $("ownerName").value,
     voiceAssistant: { enabled: $("vaEnabled").checked, reply: $("vaReply").value, voice: $("vaVoice").value || $("vaVoice").dataset.value },
     assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
+    lookupNotice: $("lookupNotice").checked, callReply: $("callReply").value, callVoice: $("callVoice").checked, callReplyText: $("callReplyText").value,
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
     webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
     followUp: { enabled: $("followEnabled").checked, hours: Number($("followHours").value), message: $("followMessage").value },
@@ -1579,7 +1601,8 @@ async function loadPriceList() {
 $("plSave").addEventListener("click", async () => {
   const d = await api("/api/pricelist", { text: $("plText").value });
   if (d.error) { $("plMsg").textContent = d.error; return; }
-  $("plMsg").textContent = `${d.count} ürün kaydedildi ✓` + (d.skipped ? ` — ${d.skipped} satır okunamadı (fiyatı yok ya da biçimi farklı)` : "");
+  $("plMsg").textContent = `${d.count} ürün kaydedildi ✓` + (d.skipped ? ` — ${d.skipped} satır okunamadı (fiyatı yok ya da biçimi farklı)` : "") + ((d.dropped || []).length ? ` — ${d.dropped.join(", ")} sütunu alınmadı, yalnızca satış fiyatı kaydedildi` : "");
+  if (d.mapped) $("plText").value = d.text || ""; // alınmayan sütunlar ekrandan da kalkar
   renderPriceList(d);
 });
 $("plPick").addEventListener("click", () => $("plFile").click());

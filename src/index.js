@@ -176,13 +176,15 @@ app.get("/api/settings", (req, res) => res.json(publicSettings()));
 app.post("/api/settings", (req, res) => {
   const body = req.body || {};
   const patch = {};
-  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch", "personalMode"]) {
+  for (const key of ["botEnabled", "notifyOwner", "replyInGroups", "vision", "sendImages", "notifyCustomer", "webSearch", "humanTyping", "priceWatch", "personalMode", "lookupNotice", "callVoice"]) {
     if (typeof body[key] === "boolean") patch[key] = body[key];
   }
   if (typeof body.ignoreNumbers === "string") patch.ignoreNumbers = formatExemptList(parseExemptList(body.ignoreNumbers.slice(0, 20000)).slice(0, 500));
   for (const key of ["businessName", "businessInfo", "extraInstructions", "ownerNumber", "paymentInfo"]) {
     if (typeof body[key] === "string") patch[key] = body[key].slice(0, 20000);
   }
+  if (["kapali", "cevapsiz", "hemen"].includes(body.callReply)) patch.callReply = body.callReply;
+  if (typeof body.callReplyText === "string") patch.callReplyText = body.callReplyText.replace(/\s+/g, " ").trim().slice(0, 500);
   if (typeof body.ownerName === "string") patch.ownerName = body.ownerName.replace(/[\n\r"*_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
   if (typeof body.location === "string") patch.location = body.location.replace(/[\n\r"]/g, " ").trim().slice(0, 80);
   if (["herkes", "izinli"].includes(body.replyMode)) patch.replyMode = body.replyMode;

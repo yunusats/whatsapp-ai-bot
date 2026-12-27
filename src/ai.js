@@ -172,8 +172,8 @@ function buildSystemPrompt(ctx) {
   const now = new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" });
   const hasSite = s.site.type !== "none" && s.site.url;
   const siteLine = hasSite
-    ? `İşletmenin web sitesi: ${s.site.url}. Ürün, fiyat, stok veya site içeriğiyle ilgili her soruda önce urun_ara aracını kullan; gerekirse ayrıntı için sayfa_oku ile ürün sayfasını aç. Fiyat ve stok bilgisini asla tahmin etme, yalnızca araçtan gelen veya işletme bilgilerinde yazan bilgiyi söyle. Araç sonuç vermezse farklı bir kelimeyle bir kez daha dene; yine yoksa ürünü bulamadığını söyle ve istenirse yetkiliye aktar.`
-    : `Bağlı bir web sitesi yok. Yalnızca aşağıdaki işletme bilgilerinde yazanlara dayan; orada olmayan fiyat, stok veya koşulları uydurma, bilmediğin konuda yetkiliye aktar.`;
+    ? `İşletmenin web sitesi: ${s.site.url}. Ürün, fiyat, stok veya site içeriğiyle ilgili her soruda önce urun_ara aracını kullan; gerekirse ayrıntı için sayfa_oku ile ürün sayfasını aç. Fiyat ve stok bilgisini asla tahmin etme, yalnızca araçtan gelen veya işletme bilgilerinde yazan bilgiyi söyle. Araç sonuç vermezse farklı bir kelimeyle bir kez daha dene; yine yoksa ürünü bulamadığını söyle ve istenirse yetkiliye aktar.${PRICE_RULE}`
+    : `Bağlı bir web sitesi yok. Yalnızca aşağıdaki işletme bilgilerinde yazanlara dayan; orada olmayan fiyat, stok veya koşulları uydurma, bilmediğin konuda yetkiliye aktar.${PRICE_RULE}`;
   const imageLine =
     hasSite && s.sendImages
       ? `\nArama sonucunda "gorsel" adresi olan bir ürünü müşteriye tanıtırken ya da müşteri fotoğraf istediğinde urun_gorseli_gonder aracıyla görselini gönder; aynı ürünün görselini aynı konuşmada tekrar gönderme, tek seferde en fazla üç görsel gönder.`
@@ -259,6 +259,9 @@ WhatsApp'ta yazışıyorsun: kısa, samimi ve net yaz; çoğu cevap 1-4 cümle o
 }
 
 const last10 = (value) => String(value || "").replace(/\D/g, "").slice(-10);
+// Musteriye yalnizca satis fiyati soylenir
+const PRICE_RULE =
+  " Müşteriye yalnızca satış fiyatını söyle. Alış/maliyet/toptan fiyatı, kâr payı ve stoktaki adet müşteriyle paylaşılmaz: sorulursa bu bilgiyi veremediğini kibarca belirt, stok için yalnızca 'var' ya da 'yok' de.";
 
 function describeLocalOrder(o) {
   return {
@@ -289,6 +292,7 @@ function buildTools(ctx) {
       run: async ({ sorgu }) => {
         if (!ctx.isTest) bumpQuery(sorgu);
         ctx.onInterest?.(); // urun sordu: siparis vermezse takip mesaji icin isaretlenir
+        if (!ctx.isTest) ctx.onLookup?.(); // musteriye once "Hemen bakiyorum" yazilir
         const query = String(sorgu || "").slice(0, 120);
         const result = await searchProducts(query);
         // Rakip fiyatlari arka planda taranip sahibine gonderilir; musteriye verilen cevabi bekletmez

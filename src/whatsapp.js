@@ -136,6 +136,7 @@ function chatOf(jid) {
 }
 
 const isBotOff = (jid) => Boolean(getChat(jid)?.botOff);
+const LOOKUP_NOTICE_GAP_MS = 2 * 60 * 1000;
 
 // ---------- Bottan muaf numaralar ----------
 const lidPhones = new Map(); // gizli kimlik (@lid) -> telefon
@@ -317,15 +318,83 @@ function sleepIntent(text) {
   return cmd === "uyu" || (cmd === "uyan" && getState().sleep) ? cmd : null;
 }
 
-/** Uyku modunda gelen arama: kayda gecer, arayana bir kez bilgi mesaji gonderilir. */
+// ---------- Arayana cevap ----------
+// WhatsApp, bagli cihazin (botun) aramayi acip konusmasina izin vermez. Bot arayana sesli ve yazili mesajla doner;
+// kisi yazarsa ya da sesli mesaj birakirsa normal sekilde cevaplanir.
+const CALL_REPLY_GAP_MS = 10 * 60 * 1000; // ayni kisiye 10 dakikada bir
+const CALL_TRACK_MS = 3 * 60 * 1000;
+const openCalls = new Map(); // arama kimligi -> { jid, phone, ts }
+const callReplied = new Map(); // sohbet -> son cevap zamani
+
+export function callReplyText(settings = getSettings()) {
+  const custom = String(settings.callReplyText || "").trim();
+  if (custom) return custom;
+  const name = String(settings.businessName || "").trim();
+  return `Merhaba${name ? `, ${name}` : ""}. Şu an aramanızı açamıyoruz. Sormak istediğinizi buraya yazabilir ya da sesli mesaj bırakabilirsiniz; ürünü, stoğu ve fiyatı hemen kontrol edip cevaplayalım.`;
+}
+
+/** Bu arayana mesaj yazilabilir mi? (bot acik, sohbet kapali degil, sahip degil, izinli, son 10 dakikada yazilmamis) */
+function mayReplyToCall(jid, phone) {
+  const settings = getSettings();
+  const now = Date.now();
+  for (const [key, ts] of callReplied) if (now - ts > CALL_REPLY_GAP_MS) callReplied.delete(key);
+  if (callReplied.has(jid) || callReplied.size >= 500) return false;
+  if (!settings.botEnabled || isBotOff(jid) || now < chatOf(jid).pausedUntil) return false;
+  if (phone && (phone === digits(settings.ownerNumber) || phone === state.me?.number)) return false;
+  return settings.replyMode !== "izinli" || isAllowedNumber(phone, settings.allowNumbers);
+}
+
+async function replyToCall(jid, phone) {
+  if (!mayReplyToCall(jid, phone)) return false;
+  const settings = getSettings();
+  callReplied.set(jid, Date.now());
+  const text = await localize(jid, callReplyText(settings));
+  const written = `${botLabel()}\n${text}`;
+  const known = getChat(jid);
+  if (settings.callVoice) await sendVoice(jid, text); // ses uretilemiyorsa yalnizca yazi gider
+  await sendText(jid, written);
+  touchChat(jid, { phone: known?.phone || phone, name: known?.name || "", lastTs: Date.now(), lastText: "📞 Aradı, bot mesajla döndü", lastRole: "assistant" });
+  appendHistory(jid, "user", "[Sesli arama yaptı; arama açılamadı]");
+  appendHistory(jid, "assistant", written);
+  log(`Arayana mesajla dönüldü: ${phone || jid}`);
+  await sendToOwner(`📞 *Açılmayan arama*\n${phone ? `+${phone}` : "Numara gizli"}${known?.name ? ` (${known.name})` : ""}\nBot arayana mesajla dönüp ne sormak istediğini sordu.`);
+  return true;
+}
+
+/** Gelen arama: uyku modunda kayda gecer; "arayana cevap" aciksa arayana sesli/yazili mesajla donulur. */
 async function handleCall(call) {
-  if (call.status !== "offer" || call.isGroup) return;
-  const sleeping = activeSleep();
-  const jid = call.chatId || call.from;
-  if (!sleeping || !jid) return;
+  const jid = call?.chatId || call?.from;
+  if (!jid || call.isGroup || isJidGroup(jid)) return;
+  if (call.status !== "offer") {
+    const open = call.id ? openCalls.get(call.id) : null;
+    if (!open) return;
+    if (!["accept", "terminate", "timeout", "reject"].includes(call.status)) return;
+    openCalls.delete(call.id);
+    // Calip kendiliginden dusen ya da reddedilen arama acilmamistir. "terminate" acilan aramada da geldigi icin sayilmaz.
+    if ((call.status === "timeout" || call.status === "reject") && getSettings().callReply === "cevapsiz" && !activeSleep()) await replyToCall(open.jid, open.phone);
+    return;
+  }
   if (await isExemptContact(jid, [call.callerPn, jid, call.from])) return; // muaf numaranin aramasi kayda girmez
   const settings = getSettings();
   const phone = phoneOf(call.callerPn) || phoneOf(jid);
+  const sleeping = activeSleep();
+  if (!sleeping) {
+    if (settings.callReply === "kapali" || !call.id) return;
+    if (settings.callReply === "hemen") {
+      if (!mayReplyToCall(jid, phone)) return; // mesaj yazilmayacaksa arama da reddedilmez, telefon calar
+      try {
+        await sock.rejectCall(call.id, call.from || jid);
+      } catch (err) {
+        log(`Arama reddedilemedi: ${err.message}`, "error");
+      }
+      await replyToCall(jid, phone);
+      return;
+    }
+    const now = Date.now();
+    for (const [id, open] of openCalls) if (now - open.ts > CALL_TRACK_MS) openCalls.delete(id);
+    if (openCalls.size < 200) openCalls.set(call.id, { jid, phone, ts: now });
+    return;
+  }
   const first = !sleeping.contacts?.[jid]?.told;
   const mayWrite =
     settings.botEnabled &&
@@ -512,6 +581,15 @@ async function runChat(jid) {
           await sendToOwner(formatOrder(order));
         },
         onInterest: () => touchChat(jid, { interestTs: Date.now() }),
+        onLookup: () => {
+          // Urun sorulunca cevap hazirlanirken "Hemen bakiyorum" yazilir (ayni sohbette iki dakikada bir)
+          if (!getSettings().lookupNotice || Date.now() - (c.lookupTs || 0) < LOOKUP_NOTICE_GAP_MS) return;
+          c.lookupTs = Date.now();
+          localize(jid, "Hemen bakıyorum, kontrol ediyorum.")
+            .then((note) => sendText(jid, note))
+            .then(() => sock?.sendPresenceUpdate("composing", jid).catch(() => {}))
+            .catch((err) => log(`"Hemen bakıyorum" mesajı gönderilemedi: ${err.message}`, "error"));
+        },
         onPriceQuery: (info) => {
           watchPrice(info, [c.meta.name, label()].filter(Boolean).join(" · ")).catch((err) => log(`Rakip fiyatları taranamadı: ${err.message}`, "error"));
         },
