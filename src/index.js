@@ -258,6 +258,7 @@ app.post("/api/settings", (req, res) => {
   }
   if (typeof body.assistantName === "string") patch.assistantName = body.assistantName.replace(/[\n\r"]/g, " ").trim().slice(0, 40);
   if (["samimi", "resmi"].includes(body.tone)) patch.tone = body.tone;
+  if (["iade", "kibar"].includes(body.rudeReply)) patch.rudeReply = body.rudeReply;
   if (typeof body.timezone === "string" && (body.timezone === "" || TIMEZONES.includes(body.timezone))) patch.timezone = body.timezone;
   if (body.morningBrief && typeof body.morningBrief === "object") {
     const brief = {};

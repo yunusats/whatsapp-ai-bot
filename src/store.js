@@ -111,6 +111,7 @@ export const DEFAULT_SETTINGS = {
   dailySummary: { enabled: false, time: "21:00", presentation: true }, // presentation: ozeti yapay zeka sunum olarak anlatir
   assistantName: "", // asistanin musteriye kendini tanitirken kullandigi ad (bos: ad kullanmaz)
   tone: "samimi", // samimi | resmi
+  rudeReply: "iade", // hakaret edene: iade (sozunu iade eden net cevap) | kibar (gormezden gelir)
   humanTyping: true, // "yaziyor..." gosterip mesaji insan hiziyla, gerekirse birkac parcada gonder
   timezone: "", // IANA saat dilimi (ornegin Europe/Istanbul, Asia/Nicosia); bos: cihazin saati
   morningBrief: { enabled: false, time: "09:00" }, // sabah ajandasi: bugunun hatirlatmalari ve bekleyen isler

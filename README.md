@@ -64,6 +64,7 @@ Bot, bu pencere açık olduğu sürece çalışır.
 - **Müşterinin dilinde cevap**: İngilizce, Rusça, Arapça… yazan müşteriye kendi dilinde cevap verir; hazır bildirimler de çevrilir.
 - **Sadık müşteri indirimi**: alışverişi tamamlanmış müşteriye ayarlanan yüzde kadar indirim (varsayılan kapalı).
 - **Telefon numarasıyla bağlama**: QR okutulamıyorsa (panel WhatsApp'ın olduğu telefonda açıksa) Durum sekmesinden kod alınır.
+- **Üslup (1.13.1)**: arkadaşça yazana arkadaşça, resmî yazana resmî cevap. Hakaret edene sözünü iade eden net bir karşılık verir; kendisi küfretmez, sürerse sahibine aktarır (Ayarlar'dan kapatılabilir).
 - **Ofis (1.13.0)**: Ana sayfa › Ofis. Hepsi WhatsApp'tan "bot …" yazarak da yaptırılır.
   - **Dekont kontrolü**: müşteri dekont gönderince tutar siparişle (ya da açık veresiyeyle) karşılaştırılır; onay/ret kararını sahibi verir ("bot dekont 3 onayla"). Bot ödemeyi kendi onaylamaz.
   - **Ödeme linki**: Ayarlar › Ofis işleri'ne yazılan sanal POS / ödeme sayfası adresi müşteriye iletilir (`{tutar}`, `{no}` yer tutucuları). Bot ödeme almaz.

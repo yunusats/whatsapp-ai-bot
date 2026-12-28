@@ -471,11 +471,17 @@
               </label>
               <label class="field">Konuşma tarzı
                 <select id="tone">
-                  <option value="samimi">Sıcak ve samimi</option>
-                  <option value="resmi">Resmî</option>
+                  <option value="samimi">Karşıdakinin tarzına uy</option>
+                  <option value="resmi">Her zaman resmî</option>
                 </select>
               </label>
             </div>
+            <label class="field">Hakaret edene
+              <select id="rudeReply">
+                <option value="iade">Sözünü iade et, küfretme</option>
+                <option value="kibar">Görmezden gel, kibar kal</option>
+              </select>
+            </label>
             <label class="field">İşletme bilgileri
               <span class="note">Adres, çalışma saatleri, kargo, ödeme, iade, fiyat listesi… Bot buna göre cevap verir.</span>
               <textarea id="businessInfo" placeholder="Çalışma saatleri: Hafta içi 09:00-18:00&#10;Kargo: 500 TL üzeri ücretsiz, altı 60 TL. 1-3 iş günü.&#10;Ödeme: Kapıda ödeme veya havale/EFT.&#10;İade: 14 gün içinde."></textarea>
@@ -1797,7 +1803,7 @@ function fillSettings(s) {
   $("nvidiaKey").value = ""; $("nvidiaKey").placeholder = s.ai.nvidiaKeySet ? "Kayıtlı (değiştirmek için yenisini yapıştır)" : "nvapi-…";
   $("nvidiaKeyNote").textContent = s.ai.nvidiaKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "";
   $("geminiKeyNote").textContent = s.ai.geminiKeySet ? "Anahtar kayıtlı; botun çalıştığı cihazda saklanır." : "Anahtar yalnızca botun çalıştığı cihazda saklanır.";
-  $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("humanTyping").checked = s.humanTyping;
+  $("assistantName").value = s.assistantName; $("tone").value = s.tone; $("rudeReply").value = s.rudeReply; $("humanTyping").checked = s.humanTyping;
   $("lookupNotice").checked = s.lookupNotice; $("callReply").value = s.callReply; $("callVoice").checked = s.callVoice; $("callReplyText").value = s.callReplyText;
   $("timezone").value = s.timezone; $("briefEnabled").checked = s.morningBrief.enabled; $("briefTime").value = s.morningBrief.time;
   $("summaryEnabled").checked = s.dailySummary.enabled; $("summaryTime").value = s.dailySummary.time; $("summaryPresentation").checked = s.dailySummary.presentation;
@@ -1851,7 +1857,7 @@ function readSettings() {
     priceWatch: $("priceWatch").checked, location: $("location").value,
     personalMode: $("personalMode").checked, ownerName: $("ownerName").value,
     voiceAssistant: { enabled: $("vaEnabled").checked, reply: $("vaReply").value, voice: $("vaVoice").value || $("vaVoice").dataset.value },
-    assistantName: $("assistantName").value, tone: $("tone").value, humanTyping: $("humanTyping").checked,
+    assistantName: $("assistantName").value, tone: $("tone").value, rudeReply: $("rudeReply").value, humanTyping: $("humanTyping").checked,
     lookupNotice: $("lookupNotice").checked, callReply: $("callReply").value, callVoice: $("callVoice").checked, callReplyText: $("callReplyText").value,
     timezone: $("timezone").value, morningBrief: { enabled: $("briefEnabled").checked, time: $("briefTime").value },
     webSearch: $("webSearch").checked, notifyCustomer: $("notifyCustomer").checked, paymentInfo: $("paymentInfo").value,
