@@ -1,0 +1,42 @@
+// Oturum kapaninca: bir kez yeniden dene, gercekse sil, nedeni sakla.  Calistirma: node test/baglanti.test.mjs
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { registerHooks, createRequire } from "node:module"; import { pathToFileURL } from "node:url";
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-"));
+process.env.BOT_DATA_DIR = dir; process.env.LOGOUT_RETRY_MS = "50";
+const fakeUrl = new URL("./fake-baileys.mjs", import.meta.url).href;
+registerHooks({ resolve(spec, ctx, next) {
+  if (spec === "baileys-gercek") return next("baileys", ctx);
+  if (spec === "baileys" && ctx.parentURL?.includes("/src/")) return { url: fakeUrl, shortCircuit: true };
+  return next(spec, ctx);
+} });
+const F = await import(fakeUrl); const wa = await import("../src/whatsapp.js"); const store = await import("../src/store.js");
+let bad = 0; const check = (n, ok, x) => { if (!ok) bad++; console.log(`${ok ? "GECTI" : "KALDI"}  ${n}${ok ? "" : "  -> " + JSON.stringify(x)}`); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const auth = path.join(dir, "auth"), creds = path.join(auth, "creds.json");
+const link = () => { fs.mkdirSync(auth, { recursive: true }); fs.writeFileSync(creds, "{}"); };
+const removed = () => Object.assign(new Error("Stream Errored (conflict)"), { output: { statusCode: 401 }, data: { tag: "conflict", attrs: { type: "device_removed" } } });
+const last = () => F.sockets.at(-1); const events = () => (store.getState().connections || []).map((c) => c.event);
+
+link(); await wa.startWhatsApp(); F.open(last());
+check("baglaninca durum bagli", wa.getStatus().connection === "bagli" && wa.getStatus().lastClose === null);
+F.close(last(), removed());
+check("ilk kapanmada oturum silinmez", fs.existsSync(creds));
+await wait(200);
+check("ayni oturumla bir kez yeniden denenir", F.sockets.length === 2 && F.authReads.at(-1) === true, [F.sockets.length, F.authReads]);
+F.open(last());
+check("gecici hataysa QR istemeden geri baglanir", wa.getStatus().connection === "bagli" && events()[0] === "baglandi", events());
+F.close(last(), removed()); await wait(1300);
+check("kisa surede ikinci kapanma: oturum silinir, yeni QR", !fs.existsSync(creds) && F.sockets.length === 3 && F.authReads.at(-1) === false, [F.sockets.length, F.authReads]);
+const lc = wa.getStatus().lastClose;
+check("neden saklanir ve panele gider", lc?.event === "whatsapp_kapatti" && lc.detail === "conflict device_removed" && lc.at > 0, lc);
+F.close(last(), Object.assign(new Error("Connection Failure"), { output: { statusCode: 401 }, data: { reason: "401" } })); await wait(1300);
+check("bagli olmayan oturumda gecmise yanlis kayit dusmez", events().filter((e) => e === "whatsapp_kapatti").length === 1, events());
+link(); await wa.startWhatsApp(); F.open(last()); const n = F.sockets.length;
+await wa.logoutWhatsApp(); await wait(1300);
+check("panelden kesince yeniden denenmez, oturum silinir", !fs.existsSync(creds) && events()[0] === "panelden_kesildi" && F.sockets.length === n + 1, events());
+link(); await wa.startWhatsApp(); F.open(last()); const k = F.sockets.length;
+F.close(last(), Object.assign(new Error("Connection Closed"), { output: { statusCode: 428 } })); await wait(3300);
+check("internet kopmasi / yeniden baslatma: oturum korunur", fs.existsSync(creds) && F.sockets.length === k + 1);
+store.flushSaves();
+check("gecmis diske yazilir (guncelleme silmez)", JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")).connections.length >= 5);
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(bad ? `SONUC: ${bad} kaldi` : "SONUC: hepsi gecti"); process.exit(bad ? 1 : 0);

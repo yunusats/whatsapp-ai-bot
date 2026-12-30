@@ -129,7 +129,7 @@ export function log(text, level = "info") {
   console.log(`[${new Date().toLocaleTimeString("tr-TR")}] ${text}`);
 }
 
-export const getStatus = () => ({ ...state, logs: logs.slice(0, 60) });
+export const getStatus = () => ({ ...state, logs: logs.slice(0, 60), lastClose: state.connection === "bagli" ? null : (getState().connections || []).find((c) => c.event === "whatsapp_kapatti" || c.event === "panelden_kesildi") || null });
 
 const digits = (value) => String(value || "").replace(/\D/g, "");
 const phoneOf = (jid) => (isPnUser(jid) ? digits(jid.split("@")[0].split(":")[0]) : "");
@@ -961,6 +961,25 @@ export async function requestPairing(number) {
   return state.pairingCode;
 }
 
+// WhatsApp "oturum kapandi" derse oturum hemen silinmez: gecici bir hata olabilir, ayni oturumla bir kez daha denenir.
+const LOGOUT_RETRY_MS = Number(process.env.LOGOUT_RETRY_MS) || 5000;
+const LOGOUT_RETRY_GAP_MS = 10 * 60 * 1000; // bu sure icinde ikinci kez kapanirsa gercekten kapanmistir
+let logoutAsked = false; // panelden "baglantiyi kes" denildi
+let logoutRetryAt = 0;
+
+/** Kapanma nedeni (kisisel bilgi icermez): "conflict device_removed", "Connection Failure 401" gibi. */
+function closeDetail(error) {
+  const data = error?.data;
+  const attrs = data?.attrs || (data && typeof data === "object" ? data : {});
+  const parts = [data?.tag || error?.message, attrs.type, attrs.reason || attrs.code].filter((x) => typeof x === "string" || typeof x === "number");
+  return parts.join(" ").replace(/\d{7,}/g, "…").slice(0, 100) || "neden belirtilmedi";
+}
+
+/** Baglanti gecmisi diske yazilir: guncelleme ya da yeniden baslatma gunlugu silse de neden kaybolmaz. */
+function noteConnection(event, detail = "") {
+  setState({ connections: [{ at: Date.now(), event, detail }, ...(getState().connections || [])].slice(0, 20) });
+}
+
 export async function startWhatsApp() {
   const myGeneration = ++generation;
   const { state: authState, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -992,6 +1011,7 @@ export async function startWhatsApp() {
         name: socket.user?.name || "",
       };
       log(`WhatsApp bağlandı: ${state.me.number}`);
+      noteConnection("baglandi");
     }
     if (update.connection === "close") {
       const code = update.lastDisconnect?.error?.output?.statusCode;
@@ -999,7 +1019,19 @@ export async function startWhatsApp() {
       state.me = null;
       state.pairingCode = null;
       if (code === DisconnectReason.loggedOut) {
-        log("WhatsApp oturumu kapatıldı; yeni QR hazırlanıyor.");
+        const detail = closeDetail(update.lastDisconnect?.error);
+        const asked = logoutAsked;
+        logoutAsked = false;
+        if (!asked && authState.creds.account && Date.now() - logoutRetryAt > LOGOUT_RETRY_GAP_MS) {
+          logoutRetryAt = Date.now();
+          noteConnection("yeniden_deneme", detail);
+          log(`WhatsApp oturumu kapattı (${detail}); aynı oturumla bir kez daha deneniyor.`, "error");
+          state.connection = "baglaniyor";
+          setTimeout(() => startWhatsApp().catch((e) => log(`Başlatılamadı: ${e.message}`, "error")), LOGOUT_RETRY_MS);
+          return;
+        }
+        if (authState.creds.account) noteConnection(asked ? "panelden_kesildi" : "whatsapp_kapatti", detail);
+        log(`WhatsApp oturumu ${asked ? "panelden kesildi" : `kapatıldı (${detail})`}; yeni QR hazırlanıyor.`);
         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         state.connection = "baglaniyor";
         setTimeout(() => startWhatsApp().catch((e) => log(`Başlatılamadı: ${e.message}`, "error")), 1000);
@@ -1050,10 +1082,12 @@ export function stopWhatsApp() {
 }
 
 export async function logoutWhatsApp() {
+  logoutAsked = state.connection === "bagli";
   try {
     await sock?.logout();
   } catch {
     // Baglanti yoksa oturum dosyalarini silip bastan basla
+    logoutAsked = false;
     fs.rmSync(AUTH_DIR, { recursive: true, force: true });
     await startWhatsApp();
   }

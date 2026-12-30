@@ -1261,6 +1261,10 @@ async function refreshStatus() {
   $("pairBox").classList.toggle("hidden", st.connection !== "qr");
   $("pairResult").classList.toggle("hidden", !st.pairingCode);
   $("pairCode").textContent = st.pairingCode || "";
+  if (!ok && st.lastClose) {
+    const when = new Date(st.lastClose.at).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    $("connText").textContent += st.lastClose.event === "panelden_kesildi" ? ` Bağlantı ${when} panelden kesildi.` : ` WhatsApp, ${when} oturumu kapattı (${st.lastClose.detail}).`;
+  }
   if (ok && st.withinHours === false) $("connText").textContent += " Şu an mesai dışı.";
   if (st.sleeping) $("connText").textContent += " Uyku modu açık.";
   if (document.activeElement !== $("sleepSwitch")) $("sleepSwitch").checked = Boolean(st.sleeping);
